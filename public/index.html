@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AniMine</title>
+<link rel="icon" type="image/png" href="/logo-256.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div id="app">
+  <aside id="sidebar">
+    <div class="logo">
+      <img class="logo-img" src="/logo-wide.png" alt="AniMine">
+    </div>
+    <nav id="nav">
+      <button class="nav-item active" data-view="home"><span class="ico">⌂</span> Home</button>
+      <button class="nav-item" data-view="watchlist"><span class="ico">♡</span> Preferiti</button>
+      <button class="nav-item" data-view="top"><span class="ico">★</span> Top anime</button>
+      <button class="nav-item" data-view="search"><span class="ico">⌕</span> Ricerca</button>
+    </nav>
+    <div class="sidebar-foot">
+      <button class="gear-btn" id="gear-btn" title="Scegli la fonte">⚙</button>
+      <div class="source-pop hidden" id="source-pop">
+        <div class="source-pop-title">Scegli la fonte</div>
+        <button class="src-btn active" data-source="unity">AnimeUnity</button>
+        <button class="src-btn" data-source="saturn">AnimeSaturn</button>
+      </div>
+    </div>
+  </aside>
+
+  <div id="content-col">
+    <header id="topbar">
+      <div class="topbar-search">
+        <input id="gq" type="search" placeholder="Cerca un anime…" autocomplete="off">
+        <div id="gq-results" class="gq-results hidden"></div>
+      </div>
+    </header>
+
+    <main id="main">
+    <!-- HOME -->
+    <section id="view-home" class="view">
+      <div class="hero" id="hero">
+        <div class="hero-bg"></div>
+        <div class="hero-content">
+          <div class="hero-kicker" id="hero-kicker">In evidenza</div>
+          <h1 id="hero-title">Caricamento…</h1>
+          <div class="hero-meta" id="hero-meta"></div>
+          <div class="hero-actions">
+            <button class="btn primary" id="hero-play">▶ Guarda</button>
+            <button class="btn ghost" id="hero-info">Dettagli</button>
+          </div>
+        </div>
+      </div>
+      <div class="section">
+        <div class="section-head"><h2>Ultimi episodi</h2></div>
+        <div class="row" id="latest-row"></div>
+      </div>
+      <div class="section">
+        <div class="section-head"><h2>In cima</h2></div>
+        <div class="row" id="top-row"></div>
+      </div>
+      <div class="section" id="calendar-section">
+        <div class="section-head"><h2>In airing oggi</h2></div>
+        <div class="row" id="calendar-row"></div>
+      </div>
+    </section>
+
+    <!-- WATCHLIST -->
+    <section id="view-watchlist" class="view hidden">
+      <div class="section">
+        <div class="section-head"><h2>I tuoi preferiti</h2><span class="muted" id="watchlist-count"></span></div>
+        <div class="grid" id="watchlist-grid"></div>
+        <div class="muted hidden" id="watchlist-empty">Nessun preferito. Cerca un anime e premi il cuore per aggiungerlo.</div>
+      </div>
+    </section>
+
+    <!-- TOP -->
+    <section id="view-top" class="view hidden">
+      <div class="section">
+        <div class="section-head"><h2>Top anime</h2></div>
+        <div class="grid" id="top-grid"></div>
+      </div>
+    </section>
+
+    <!-- SEARCH -->
+    <section id="view-search" class="view hidden">
+      <div class="section">
+        <div class="section-head"><h2>Risultati</h2></div>
+        <div class="grid" id="results-grid"></div>
+      </div>
+    </section>
+
+    <!-- DETAIL -->
+
+    <!-- DETAIL -->
+    <section id="view-detail" class="view hidden">
+      <button class="link-btn" id="btn-back">← Indietro</button>
+      <div id="detail-hero"></div>
+      <div class="section">
+        <div class="section-head"><h2>Episodi</h2><span class="muted" id="ep-count"></span></div>
+        <div id="season-tabs" class="season-tabs hidden"></div>
+        <div class="ep-grid" id="ep-grid"></div>
+      </div>
+      <div class="section hidden" id="related-section">
+        <div class="section-head"><h2>Correlati</h2></div>
+        <div class="row" id="related-row"></div>
+      </div>
+    </section>
+
+    <!-- PLAYER -->
+    <section id="view-player" class="view hidden">
+      <div class="player-shell">
+        <div class="player-frame" id="player-frame">
+          <video id="player" playsinline></video>
+          <div class="player-overlay" id="player-overlay">
+            <div class="overlay-center">
+              <div class="spinner"></div>
+              <div id="overlay-text">Caricamento…</div>
+            </div>
+          </div>
+
+          <!-- barra superiore: back + titolo -->
+          <div class="p-top" id="p-top">
+            <button class="p-top-back" id="btn-player-back" title="Indietro"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button>
+            <div class="p-top-info">
+              <div class="p-anime-title" id="p-anime-title"></div>
+              <div class="p-ep-info" id="p-ep-info"></div>
+            </div>
+          </div>
+
+          <!-- card info iniziale stile Netflix -->
+          <div class="p-info-card hidden" id="p-info-card">
+            <div class="p-info-title" id="p-info-title"></div>
+            <div class="p-info-sub" id="p-info-sub"></div>
+          </div>
+
+          <!-- flash play/pausa al centro -->
+          <div class="p-center-flash hidden" id="p-center-flash"></div>
+
+          <div class="skip-btn hidden" id="skip-intro">Salta intro →</div>
+          <div class="nav-ep hidden" id="nav-prev">← Puntata precedente</div>
+          <div class="nav-ep hidden" id="nav-next">Puntata dopo →</div>
+
+          <!-- controlli inferiori -->
+          <div class="p-controls" id="p-controls">
+            <div class="p-seek" id="p-seek">
+              <div class="p-seek-buffered" id="p-seek-buffered"></div>
+              <div class="p-seek-progress" id="p-seek-progress"></div>
+            </div>
+            <div class="p-btnrow">
+              <button class="p-btn" id="p-play" title="Play/Pausa (spazio)"><svg viewBox="0 0 24 24" fill="currentColor"><path id="p-play-icon" d="M8 5v14l11-7z"/></svg></button>
+              <button class="p-btn" id="p-back10" title="Indietro 10s (←)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 17l-5-5 5-5"/><path d="M18 17l-5-5 5-5"/></svg></button>
+              <button class="p-btn" id="p-fwd10" title="Avanti 10s (→)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 17l5-5-5-5"/><path d="M6 17l5-5-5-5"/></svg></button>
+              <div class="p-vol">
+                <button class="p-btn" id="p-mute" title="Mute (m)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H3v6h3l5 4V5z" fill="currentColor" stroke="none"/><path id="p-vol-on" d="M15.5 8.5a5 5 0 010 7M18.5 5.5a9 9 0 010 13"/><path id="p-vol-off" class="hidden" d="M16 9l6 6M22 9l-6 6"/></svg></button>
+                <input type="range" id="p-volume" min="0" max="100" value="100">
+              </div>
+              <div class="p-time" id="p-time">0:00 / 0:00</div>
+              <div class="p-spacer"></div>
+              <button class="p-btn" id="p-fullscreen" title="Fullscreen (f)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 00-2 2v3M16 3h3a2 2 0 012 2v3M8 21H5a2 2 0 01-2-2v-3M16 21h3a2 2 0 002-2v-3"/></svg></button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div id="toast" class="hidden"></div>
+    <div id="errors" class="muted small"></div>
+    </main>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>
