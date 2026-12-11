@@ -1,0 +1,594 @@
+'use strict';
+
+const https = require('https');
+const { URL } = require('url');
+
+const UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36';
+
+function fetchText(url, options = {}) {
+  const { headers = {}, method = 'GET', body = null, redirects = 0, maxRedirects = 6 } = options;
+  return new Promise((resolve, reject) => {
+    const u = new URL(url);
+    const req = https.request(
+      {
+        hostname: u.hostname,
+        port: u.port || 443,
+        path: u.pathname + u.search,
+        method,
+        headers: {
+          'User-Agent': UA,
+          'Accept': 'application/json, text/html, */*',
+          'Accept-Language': 'it-IT,it;q=0.9,en;q=0.8',
+          ...headers,
+        },
+        timeout: 25000,
+      },
+      (res) => {
+        if (
+          [301, 302, 303, 307, 308].includes(res.statusCode) &&
+          res.headers.location &&
+          redirects < maxRedirects
+        ) {
+          res.resume();
+          const next = new URL(res.headers.location, url).href;
+          return resolve(fetchText(next, { ...options, headers, method: 'GET', body: null, redirects: redirects + 1 }));
+        }
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () =>
+          resolve({
+            status: res.statusCode,
+            headers: res.headers,
+            text: Buffer.concat(chunks).toString('utf8'),
+          })
+        );
+      }
+    );
+    req.on('timeout', () => req.destroy(new Error('timeout ' + url)));
+    req.on('error', reject);
+    if (body) req.write(body);
+    req.end();
+  });
+}
+
+function fetchJson(url, options = {}) {
+  return fetchText(url, options).then((r) => {
+    if (r.status < 200 || r.status >= 300) {
+      throw new Error(`HTTP ${r.status} su ${url}`);
+    }
+    return JSON.parse(r.text);
+  });
+}
+
+function decodeEntities(s) {
+  return s
+    .replace(/&quot;/g, '"')
+    .replace(/&#039;/g, "'")
+    .replace(/&#39;/g, "'")
+    .replace(/&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+}
+
+function pickPoster(images) {
+  if (!images) return null;
+  return (
+    images.poster ||
+    images.cover ||
+    images.banner ||
+    (images.image_variants && images.image_variants.poster && images.image_variants.poster['384']) ||
+    null
+  );
+}
+
+// ---------------------------------------------------------------------------
+// AnimeUnity
+// ---------------------------------------------------------------------------
+
+const UNITY = {
+  base: 'https://animeunity.cv',
+};
+
+function unityAnimeFromApi(a) {
+  return {
+    source: 'unity',
+    id: a.id,
+    slug: a.slug,
+    title: a.title,
+    year: a.year,
+    type: a.type,
+    episodes: a.total_episodes,
+    poster: pickPoster(a.images),
+    score: a.score ? Number(a.score) : null,
+    status: a.default_status,
+  };
+}
+
+async function unitySearch(query) {
+  const data = await fetchJson(`${UNITY.base}/api/search?q=${encodeURIComponent(query)}`);
+  return (data.data || []).map(unityAnimeFromApi);
+}
+
+async function unityLatestEpisodes() {
+  const data = await fetchJson(`${UNITY.base}/api/home/latest-episodes`);
+  return (data.data || []).map((e) => {
+    const ep = e.episode || {};
+    const anime = ep.anime || {};
+    return {
+      source: 'unity',
+      animeId: anime.id || null,
+      animeSlug: anime.slug || null,
+      title: anime.title || null,
+      episodeNumber: ep.number || null,
+      episodeId: ep.id || null,
+      language: e.language,
+      runtime: e.runtime,
+      poster: pickPoster(anime.images),
+    };
+  });
+}
+
+async function unityTopAnime() {
+  const data = await fetchJson(`${UNITY.base}/api/top-anime`);
+  return (data.data || []).map(unityAnimeFromApi);
+}
+
+async function unityArchive(type) {
+  const data = await fetchJson(`${UNITY.base}/api/archive?type=${encodeURIComponent(type)}&sort_by=views`);
+  return (data.data || []).map(unityAnimeFromApi);
+}
+
+async function unityCalendar() {
+  const data = await fetchJson(`${UNITY.base}/api/calendar`);
+  const out = [];
+  for (const [day, items] of Object.entries(data)) {
+    for (const it of items || []) {
+      const a = it.anime || {};
+      out.push({
+        source: 'unity',
+        day,
+        animeId: a.id,
+        animeSlug: a.slug,
+        title: a.title,
+        poster: pickPoster(a.images),
+        nextEpisodeNumber: it.nextEpisodeNumber,
+        airingDay: it.airingDay,
+        releaseTime: it.releaseTime,
+        isAired: it.isAired,
+      });
+    }
+  }
+  return out;
+}
+
+async function unityEpisodes(animeId) {
+  const data = await fetchJson(`${UNITY.base}/api/anime/${animeId}/episodes`);
+  return (data.episodes || []).map((e) => ({
+    number: e.number,
+    id: e.id,
+    videos: (e.videos || []).map((v) => ({
+      id: v.id,
+      language: v.language,
+      scwsId: v.scws_id,
+      runtime: v.runtime,
+    })),
+  }));
+}
+
+async function unityDetails(animeId, slug, episodeId) {
+  // la watch page contiene tutti i metadati (generi, plot, related...)
+  // NOTE: gli id episodio sono globali: l'url canonico può puntare a un altro anime
+  // (redirect 301), quindi seguiamo il redirect fino alla pagina reale.
+  const r = await fetchText(`${UNITY.base}/anime/${animeId}-${slug}/${episodeId || 1}`);
+  if (r.status !== 200) throw new Error(`watch page HTTP ${r.status}`);
+  const html = r.text;
+  const i = html.indexOf('data-page');
+  if (i < 0) throw new Error('data-page non trovato');
+  const seg = html.substr(i, 400000);
+  const em = html.match(/embedUrl&quot;:&quot;([^"]+?)&quot;/);
+  const am = seg.match(/anime&quot;:\{([\s\S]*?)\},&quot;episode&quot;/);
+  let anime = null;
+  if (am) {
+    try {
+      const raw = am[1]
+        .replace(/&quot;/g, '"')
+        .replace(/&amp;/g, '&')
+        .replace(/&#039;/g, "'")
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>');
+      anime = JSON.parse('{' + raw + '}');
+    } catch (e) {
+      /* metadati opzionali */
+    }
+  }
+  let related = [];
+  const rm = seg.match(/relatedAnimes&quot;:(\[[\s\S]*?\]),&quot;recommendedAnimes/);
+  if (rm) {
+    try {
+      related = JSON.parse(rm[1].replace(/&quot;/g, '"').replace(/&amp;/g, '&')).map(unityAnimeFromApi);
+    } catch (e) {
+      /* opzionale */
+    }
+  }
+  return {
+    anime,
+    related,
+    embedUrl: em ? decodeEntities(em[1]) : null,
+  };
+}
+
+async function unityResolveStream(embedUrl) {
+  const er = await fetchText(embedUrl, { headers: { Referer: UNITY.base + '/' } });
+  if (er.status !== 200) throw new Error(`embed HTTP ${er.status}`);
+  const sm = er.text.match(/window\.streams = (\[[^\]]+\])/);
+  if (!sm) throw new Error('streams non trovati nella embed');
+  const streams = JSON.parse(sm[1]);
+  const mm = er.text.match(/window\.masterPlaylist = \{([\s\S]*?)\}/);
+  if (!mm) throw new Error('masterPlaylist non trovato');
+  const token = (mm[1].match(/'token': '([^']+)'/) || [])[1];
+  const expires = (mm[1].match(/'expires': '([^']+)'/) || [])[1];
+
+  const out = [];
+  for (const s of streams) {
+    const u = new URL(s.url);
+    if (token) u.searchParams.append('token', token);
+    if (expires) u.searchParams.append('expires', expires);
+    u.searchParams.append('h', '1'); // canPlayFHD: senza h=1 il playlist risponde 403
+    out.push({ name: s.name, url: u.toString() });
+  }
+
+  const results = [];
+  for (const s of out) {
+    try {
+      const mr = await fetchText(s.url, {
+        headers: { Referer: embedUrl, Origin: 'https://vixcloud.cc' },
+      });
+      if (mr.status !== 200) {
+        results.push({ name: s.name, error: `master HTTP ${mr.status}` });
+        continue;
+      }
+      const lines = mr.text.split('\n');
+      let best = null;
+      for (let i = 0; i < lines.length; i++) {
+        if (lines[i].startsWith('#EXT-X-STREAM-INF')) {
+          const res = (lines[i].match(/RESOLUTION=(\d+x\d+)/) || [])[1] || '';
+          const h = parseInt(res.split('x')[1] || '0', 10);
+          const url = (lines[i + 1] || '').trim();
+          if (url && (!best || h > best.height)) {
+            best = { url, height: h, res };
+          }
+        }
+      }
+      if (best) {
+        results.push({ name: s.name, playlist: best.url, resolution: best.res });
+      } else {
+        results.push({ name: s.name, error: 'nessuna rendition' });
+      }
+    } catch (e) {
+      results.push({ name: s.name, error: e.message });
+    }
+  }
+  return results;
+}
+
+async function unityStreamFor(animeId, slug, episodeId) {
+  // NB: la rotta /anime/{id}/{slug}/{epId} risolve l'id in QUALSIASI anime
+  // (gli id sono globali e possono collidere): per hhx1999 ep1 l'id 13326
+  // porta alla pagina di berserk! Usiamo il VIDEO id (univoco per-anime)
+  // oppure l'episode id corretto. Qui passiamo sempre il video id.
+  const r = await fetchText(`${UNITY.base}/anime/${animeId}-${slug}/${episodeId}`);
+  if (r.status !== 200) throw new Error(`watch page HTTP ${r.status}`);
+  const html = r.text;
+  const em = html.match(/embedUrl&quot;:&quot;([^"]+?)&quot;/);
+  if (!em) throw new Error('embedUrl non trovato');
+  const embedUrl = decodeEntities(em[1]);
+  const tm = html.match(/<title[^>]*>([^<]+)/);
+  const servers = await unityResolveStream(embedUrl);
+  return {
+    title: tm ? decodeEntities(tm[1].replace(/Episodio.*$/, '').trim()) : null,
+    episode: episodeId,
+    embedUrl,
+    servers,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// AnimeSaturn
+// ---------------------------------------------------------------------------
+
+const SATURN = {
+  base: 'https://www.animesaturn.net',
+};
+
+function saturnXorDecrypt(b64, key) {
+  if (!b64) return '';
+  const raw = Buffer.from(b64, 'base64').toString('binary');
+  const s = key || 'as';
+  let out = '';
+  for (let i = 0; i < raw.length; i++) {
+    out += String.fromCharCode(raw.charCodeAt(i) ^ s.charCodeAt(i % s.length));
+  }
+  return out;
+}
+
+function parseSaturnAnimeCard(html, href, title, poster) {
+  return {
+    source: 'saturn',
+    id: href,
+    slug: href.replace('/anime/', ''),
+    title: decodeEntities(title).replace(/ \(Sub ITA\)$/, '').replace(/ \(ITA\)$/, ''),
+    poster,
+  };
+}
+
+async function saturnSearch(query) {
+  const page = await fetchText(`${SATURN.base}/filter?key=${encodeURIComponent(query)}`);
+  if (page.status !== 200) throw new Error(`filter HTTP ${page.status}`);
+  const html = page.text;
+  const items = [];
+  const seen = new Set();
+  const re = /<a[^>]+href="(\/anime\/[^"]+)"[^>]*>[\s\S]{0,600}?<img[^>]+src="([^"]+)"[^>]*alt="([^"]+)"/g;
+  let m;
+  while ((m = re.exec(html)) !== null) {
+    const href = m[1];
+    if (seen.has(href)) continue;
+    seen.add(href);
+    items.push(parseSaturnAnimeCard(html, href, m[3], m[2]));
+  }
+  return items;
+}
+
+async function saturnFilter(params) {
+  const qs = new URLSearchParams(params).toString();
+  const page = await fetchText(`${SATURN.base}/filter?${qs}`);
+  if (page.status !== 200) throw new Error(`filter HTTP ${page.status}`);
+  const html = page.text;
+  const items = [];
+  const seen = new Set();
+  const re = /<a[^>]+href="(\/anime\/[^"]+)"[^>]*>[\s\S]{0,600}?<img[^>]+src="([^"]+)"[^>]*alt="([^"]+)"/g;
+  let m;
+  while ((m = re.exec(html)) !== null) {
+    const href = m[1];
+    if (seen.has(href)) continue;
+    seen.add(href);
+    items.push(parseSaturnAnimeCard(html, href, m[3], m[2]));
+  }
+  return items;
+}
+
+async function saturnLatestEpisodes() {
+  const page = await fetchText(`${SATURN.base}/rss/episodes`);
+  if (page.status !== 200) throw new Error(`rss HTTP ${page.status}`);
+  const xml = page.text;
+  const items = xml.match(/<item>[\s\S]*?<\/item>/g) || [];
+  const out = [];
+  for (const it of items) {
+    const tag = (name) => {
+      const r = it.match(new RegExp('<' + name + '>([\\s\\S]*?)</' + name + '>'));
+      return r ? decodeEntities(r[1]) : null;
+    };
+    const title = tag('title');
+    const link = tag('link');
+    const imgM = it.match(/<media:thumbnail[^>]*url="([^"]+)"/);
+    const epM = link ? link.match(/\/episode\/([^/]+)\/ep-(\d+)/) : null;
+    out.push({
+      source: 'saturn',
+      title,
+      link,
+      poster: imgM ? imgM[1] : null,
+      pubDate: tag('pubDate'),
+      animeSlug: epM ? epM[1] : null,
+      episodeNumber: epM ? epM[2] : null,
+    });
+  }
+  return out;
+}
+
+async function saturnToplist() {
+  const page = await fetchText(`${SATURN.base}/toplist`);
+  if (page.status !== 200) throw new Error(`toplist HTTP ${page.status}`);
+  const html = page.text;
+  const items = [];
+  const seen = new Set();
+  const re = /<a[^>]+href="(\/anime\/[^"]+)"[^>]*>[\s\S]{0,800}?<img[^>]+src="([^"]+)"[^>]*alt="([^"]+)"/g;
+  let m;
+  while ((m = re.exec(html)) !== null) {
+    const href = m[1];
+    if (seen.has(href)) continue;
+    seen.add(href);
+    items.push(parseSaturnAnimeCard(html, href, m[3], m[2]));
+  }
+  return items;
+}
+
+async function saturnNewest() {
+  const page = await fetchText(`${SATURN.base}/newest`);
+  if (page.status !== 200) throw new Error(`newest HTTP ${page.status}`);
+  const html = page.text;
+  const items = [];
+  const seen = new Set();
+  const re = /<a[^>]+href="(\/anime\/[^"]+)"[^>]*>[\s\S]{0,600}?<img[^>]+src="([^"]+)"[^>]*alt="([^"]+)"/g;
+  let m;
+  while ((m = re.exec(html)) !== null) {
+    const href = m[1];
+    if (seen.has(href)) continue;
+    seen.add(href);
+    items.push(parseSaturnAnimeCard(html, href, m[3], m[2]));
+  }
+  return items;
+}
+
+async function saturnOngoing() {
+  const page = await fetchText(`${SATURN.base}/ongoing`);
+  if (page.status !== 200) throw new Error(`ongoing HTTP ${page.status}`);
+  const html = page.text;
+  const items = [];
+  const seen = new Set();
+  const re = /<a[^>]+href="(\/anime\/[^"]+)"[^>]*>[\s\S]{0,600}?<img[^>]+src="([^"]+)"[^>]*alt="([^"]+)"/g;
+  let m;
+  while ((m = re.exec(html)) !== null) {
+    const href = m[1];
+    if (seen.has(href)) continue;
+    seen.add(href);
+    items.push(parseSaturnAnimeCard(html, href, m[3], m[2]));
+  }
+  return items;
+}
+
+async function saturnDetails(animeSlug) {
+  const page = await fetchText(`${SATURN.base}/anime/${animeSlug}`);
+  if (page.status !== 200) throw new Error(`anime HTTP ${page.status}`);
+  const html = page.text;
+  const m = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+  let meta = null;
+  if (m) {
+    try {
+      const o = JSON.parse(m[1]);
+      meta = {
+        name: o.name,
+        description: o.description,
+        genre: o.genre,
+        year: o.datePublished,
+        episodes: o.numberOfEpisodes,
+        rating: o.aggregateRating ? o.aggregateRating.ratingValue : null,
+        image: o.image,
+      };
+    } catch (e) {
+      /* opzionale */
+    }
+  }
+  return meta;
+}
+
+async function saturnEpisodes(animeSlug) {
+  const page = await fetchText(`${SATURN.base}/anime/${animeSlug}`);
+  if (page.status !== 200) throw new Error(`anime HTTP ${page.status}`);
+  const html = page.text;
+  const eps = [];
+  const seen = new Set();
+  const re = /href="(\/episode\/[^"]+\/ep-\d+)"/g;
+  let m;
+  while ((m = re.exec(html)) !== null) {
+    if (seen.has(m[1])) continue;
+    seen.add(m[1]);
+    eps.push({ url: m[1], number: m[1].match(/ep-(\d+)$/)[1] });
+  }
+  return eps;
+}
+
+async function saturnResolveStream(animeSlug, epNumber) {
+  const watch = await fetchJson(
+    `${SATURN.base}/api/watch/${animeSlug}/ep-${epNumber}`,
+    { headers: { Referer: `${SATURN.base}/episode/${animeSlug}/ep-${epNumber}` } }
+  );
+  if (!watch.ok) throw new Error('api/watch non ok');
+  const embedUrl = watch.videoUrl;
+  if (!embedUrl) throw new Error('videoUrl mancante');
+
+  const er = await fetchText(embedUrl, { headers: { Referer: SATURN.base + '/' } });
+  if (er.status !== 200) throw new Error(`embed HTTP ${er.status}`);
+  const em = er.text.match(/window\.__E=\{i:(\d+),k:"([^"]+)",e:(\d+)\}/);
+  if (!em) throw new Error('__E non trovato');
+  const [, id, token, expires] = em;
+
+  const plr = await fetchText(
+    `${new URL(embedUrl).origin}/embed/${id}/playlist?token=${encodeURIComponent(token)}&expires=${expires}`,
+    { headers: { Referer: embedUrl } }
+  );
+  if (plr.status !== 200) throw new Error(`playlist HTTP ${plr.status}`);
+  const p = JSON.parse(plr.text);
+  const src = saturnXorDecrypt(p.d, token);
+  const poster = saturnXorDecrypt(p.p, token);
+  const thumbs = saturnXorDecrypt(p.t, token);
+
+  return {
+    title: watch.anime ? watch.anime.name : null,
+    episode: watch.episodeNumber,
+    totalEps: watch.totalEps,
+    playlist: src,
+    poster: poster || null,
+    thumbs: thumbs || null,
+    servers: (watch.servers || []).map((s) => s.name),
+  };
+}
+
+// ---------------------------------------------------------------------------
+
+async function searchAll(query) {
+  const [unity, saturn] = await Promise.allSettled([unitySearch(query), saturnSearch(query)]);
+  const out = [];
+  if (unity.status === 'fulfilled') out.push(...unity.value);
+  if (saturn.status === 'fulfilled') out.push(...saturn.value);
+  const errors = [];
+  if (unity.status === 'rejected') errors.push('unity: ' + unity.reason.message);
+  if (saturn.status === 'rejected') errors.push('saturn: ' + saturn.reason.message);
+  return { results: out, errors };
+}
+
+async function home(source) {
+  if (source === 'saturn') {
+    const [latest, top, newest] = await Promise.allSettled([
+      saturnLatestEpisodes(),
+      saturnToplist(),
+      saturnNewest(),
+    ]);
+    const errors = [];
+    const collect = (p, name) => {
+      if (p.status === 'fulfilled') return p.value;
+      errors.push(name + ': ' + p.reason.message);
+      return [];
+    };
+    return {
+      source: 'saturn',
+      latestEpisodes: collect(latest, 'saturn-latest'),
+      topAnime: collect(top, 'saturn-top'),
+      newest: collect(newest, 'saturn-newest'),
+      errors,
+    };
+  }
+  const [latest, top, cal] = await Promise.allSettled([
+    unityLatestEpisodes(),
+    unityTopAnime(),
+    unityCalendar(),
+  ]);
+  const errors = [];
+  const collect = (p, name) => {
+    if (p.status === 'fulfilled') return p.value;
+    errors.push(name + ': ' + p.reason.message);
+    return [];
+  };
+  return {
+    source: 'unity',
+    latestEpisodes: collect(latest, 'unity-latest'),
+    topAnime: collect(top, 'unity-top'),
+    calendar: collect(cal, 'unity-cal'),
+    errors,
+  };
+}
+
+module.exports = {
+  fetchText,
+  fetchJson,
+  searchAll,
+  home,
+  unitySearch,
+  unityLatestEpisodes,
+  unityTopAnime,
+  unityArchive,
+  unityCalendar,
+  unityEpisodes,
+  unityDetails,
+  unityStreamFor,
+  saturnSearch,
+  saturnFilter,
+  saturnLatestEpisodes,
+  saturnToplist,
+  saturnNewest,
+  saturnOngoing,
+  saturnDetails,
+  saturnEpisodes,
+  saturnResolveStream,
+  decodeEntities,
+};

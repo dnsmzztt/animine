@@ -1,0 +1,188 @@
+'use strict';
+
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const { URL } = require('url');
+const sources = require('./sources');
+const store = require('./store');
+
+const PORT = process.env.PORT || 8787;
+const PUBLIC = path.join(__dirname, 'public');
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+};
+
+function sendJson(res, code, obj) {
+  const body = JSON.stringify(obj);
+  res.writeHead(code, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': Buffer.byteLength(body),
+    'Cache-Control': 'no-store',
+  });
+  res.end(body);
+}
+
+async function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let data = '';
+    req.on('data', (c) => (data += c));
+    req.on('end', () => resolve(data));
+    req.on('error', reject);
+  });
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, `http://${req.headers.host}`);
+  const route = url.pathname;
+
+  try {
+    // ---------------- API ----------------
+    if (route === '/api/home' && req.method === 'GET') {
+      const source = url.searchParams.get('source') === 'saturn' ? 'saturn' : 'unity';
+      const data = await sources.home(source);
+      return sendJson(res, 200, data);
+    }
+
+    if (route === '/api/search' && req.method === 'GET') {
+      const q = url.searchParams.get('q') || '';
+      if (!q) return sendJson(res, 400, { error: 'q obbligatorio' });
+      const data = await sources.searchAll(q);
+      return sendJson(res, 200, data);
+    }
+
+    if (route === '/api/top' && req.method === 'GET') {
+      const source = url.searchParams.get('source') === 'saturn' ? 'saturn' : 'unity';
+      const data =
+        source === 'saturn'
+          ? await sources.saturnToplist()
+          : await sources.unityTopAnime();
+      return sendJson(res, 200, { results: data });
+    }
+
+    if (route === '/api/movies' && req.method === 'GET') {
+      const source = url.searchParams.get('source') === 'saturn' ? 'saturn' : 'unity';
+      if (source === 'saturn') {
+        // Saturn: filtre per tipo non documentato pubblicamente; usa la ricerca per film
+        const data = await sources.saturnFilter({ key: 'film', type: 'movie' });
+        return sendJson(res, 200, { results: data });
+      }
+      const [movies, tv] = await Promise.allSettled([
+        sources.unityArchive('movie'),
+        sources.unityArchive('tv'),
+      ]);
+      return sendJson(res, 200, {
+        movies: movies.status === 'fulfilled' ? movies.value : [],
+        tv: tv.status === 'fulfilled' ? tv.value : [],
+        errors: [
+          movies.status === 'rejected' ? 'movie: ' + movies.reason.message : null,
+          tv.status === 'rejected' ? 'tv: ' + tv.reason.message : null,
+        ].filter(Boolean),
+      });
+    }
+
+    if (route.startsWith('/api/unity/episodes/') && req.method === 'GET') {
+      const id = route.split('/')[4];
+      const eps = await sources.unityEpisodes(id);
+      return sendJson(res, 200, { episodes: eps });
+    }
+
+    if (route.startsWith('/api/unity/details/') && req.method === 'GET') {
+      // /api/unity/details/<animeId>/<slug>/<epId>
+      const parts = route.split('/');
+      const [animeId, slug, epId] = parts.slice(4);
+      const data = await sources.unityDetails(animeId, slug, epId || 1);
+      return sendJson(res, 200, data);
+    }
+
+    if (route.startsWith('/api/unity/stream/') && req.method === 'GET') {
+      const parts = route.split('/');
+      const [animeId, slug, epId] = parts.slice(4);
+      const data = await sources.unityStreamFor(animeId, slug, epId);
+      return sendJson(res, 200, data);
+    }
+
+    if (route.startsWith('/api/saturn/episodes/') && req.method === 'GET') {
+      const slug = route.split('/')[4];
+      const eps = await sources.saturnEpisodes(slug);
+      return sendJson(res, 200, { episodes: eps });
+    }
+
+    if (route.startsWith('/api/saturn/details/') && req.method === 'GET') {
+      const slug = route.split('/')[4];
+      const data = await sources.saturnDetails(slug);
+      return sendJson(res, 200, data || {});
+    }
+
+    if (route.startsWith('/api/saturn/stream/') && req.method === 'GET') {
+      const parts = route.split('/');
+      const [slug, ep] = parts.slice(4);
+      const data = await sources.saturnResolveStream(slug, ep);
+      return sendJson(res, 200, data);
+    }
+
+    // ---- watchlist ----
+    if (route === '/api/watchlist' && req.method === 'GET') {
+      return sendJson(res, 200, { items: store.getWatchlist() });
+    }
+
+    if (route === '/api/watchlist' && req.method === 'POST') {
+      const body = JSON.parse((await readBody(req)) || '{}');
+      const list = store.addToWatchlist(body);
+      return sendJson(res, 200, { items: list });
+    }
+
+    if (route.startsWith('/api/watchlist/') && req.method === 'DELETE') {
+      const key = decodeURIComponent(route.slice('/api/watchlist/'.length));
+      const list = store.removeFromWatchlist(key);
+      return sendJson(res, 200, { items: list });
+    }
+
+    // ---- progress ----
+    if (route === '/api/progress' && req.method === 'GET') {
+      return sendJson(res, 200, { progress: store.getProgress() });
+    }
+
+    if (route === '/api/progress' && req.method === 'POST') {
+      const body = JSON.parse((await readBody(req)) || '{}');
+      const all = store.setProgress(body.animeKey, body.epNumber, body.position, body.duration);
+      return sendJson(res, 200, { progress: all });
+    }
+
+    if (route === '/api/progress/clear' && req.method === 'POST') {
+      const body = JSON.parse((await readBody(req)) || '{}');
+      const all = store.clearProgress(body.animeKey, body.epNumber);
+      return sendJson(res, 200, { progress: all });
+    }
+
+    // ---------------- static ----------------
+    let filePath = route === '/' ? '/index.html' : route;
+    filePath = path.normalize(filePath).replace(/^(\.\.[/\\])+/, '');
+    const fullPath = path.join(PUBLIC, filePath);
+    if (!fullPath.startsWith(PUBLIC)) {
+      res.writeHead(403);
+      return res.end('forbidden');
+    }
+    if (fs.existsSync(fullPath) && fs.statSync(fullPath).isFile()) {
+      const ext = path.extname(fullPath).toLowerCase();
+      res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
+      return fs.createReadStream(fullPath).pipe(res);
+    }
+
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('not found');
+  } catch (err) {
+    sendJson(res, 500, { error: err.message });
+  }
+});
+
+server.listen(PORT, () => {
+  console.log(`AnimaFlow in ascolto su http://localhost:${PORT}`);
+});
