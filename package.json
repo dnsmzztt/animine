@@ -1,0 +1,17 @@
+{
+  "name": "animine",
+  "productName": "AniMine",
+  "version": "0.1.0",
+  "private": true,
+  "main": "desktop/main.js",
+  "scripts": {
+    "test": "node --test",
+    "start": "node server.js",
+    "desktop": "electron .",
+    "build:windows": "node desktop/build.js"
+  },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "resedit": "3.1.1"
+  }
+}

@@ -45,6 +45,17 @@ const server = http.createServer(async (req, res) => {
 
   try {
     // ---------------- API ----------------
+    if (route === '/api/domains' && req.method === 'GET') return sendJson(res, 200, sources.domains.state);
+    if (route === '/api/domains' && req.method === 'POST') {
+      if (req.headers.origin !== url.origin || req.headers['content-type'] !== 'application/json') {
+        return sendJson(res, 403, { error: 'Verifica disponibile da AniMine.' });
+      }
+      const { source, candidate } = JSON.parse(await readBody(req));
+      try {
+        const status = await sources.domains.check(source, { candidate, force: true });
+        return sendJson(res, 200, status);
+      } catch (error) { return sendJson(res, 400, { error: error.message }); }
+    }
     if (route === '/api/home' && req.method === 'GET') {
       const source = url.searchParams.get('source') === 'saturn' ? 'saturn' : 'unity';
       const data = await sources.home(source);
@@ -86,6 +97,10 @@ const server = http.createServer(async (req, res) => {
           tv.status === 'rejected' ? 'tv: ' + tv.reason.message : null,
         ].filter(Boolean),
       });
+    }
+
+    if (/^\/api\/unity\/summary\/\d+$/.test(route) && req.method === 'GET') {
+      return sendJson(res, 200, await sources.unityEpisodeSummary(route.split('/')[4]));
     }
 
     if (route.startsWith('/api/unity/episodes/') && req.method === 'GET') {
@@ -152,7 +167,14 @@ const server = http.createServer(async (req, res) => {
 
     if (route === '/api/progress' && req.method === 'POST') {
       const body = JSON.parse((await readBody(req)) || '{}');
-      const all = store.setProgress(body.animeKey, body.epNumber, body.position, body.duration);
+      const { animeKey, epNumber, position, duration, completed, updatedAt } = body;
+      if (typeof animeKey !== 'string' || epNumber == null || !Number.isFinite(position) ||
+          !Number.isFinite(duration) || position < 0 || duration < position ||
+          (updatedAt !== undefined && !Number.isSafeInteger(updatedAt))) {
+        return sendJson(res, 400, { error: 'Progresso non valido' });
+      }
+      const all = store.setProgress(animeKey, epNumber, position, duration,
+        completed === true || (completed === undefined && duration === 0 && position === 0), updatedAt);
       return sendJson(res, 200, { progress: all });
     }
 
@@ -183,6 +205,8 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, () => {
-  console.log(`AnimaFlow in ascolto su http://localhost:${PORT}`);
-});
+if (require.main === module) {
+  server.listen(PORT, () => console.log(`AniMine in ascolto su http://localhost:${PORT}`));
+}
+
+module.exports = server;

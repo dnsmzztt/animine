@@ -2,11 +2,31 @@
 
 const https = require('https');
 const { URL } = require('url');
+const store = require('./store');
+const { createDomainRegistry, defaults } = require('./source-domains');
+const domains = createDomainRegistry(requestText, store.getDomains(), store.setDomain);
 
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36';
 
-function fetchText(url, options = {}) {
+async function fetchText(url, options = {}) {
+  const target = new URL(url);
+  const source = Object.keys(defaults).find(key => target.origin === domains.state[key].origin || target.origin === defaults[key]);
+  if (!source) return requestText(url, options);
+  const { origin, checkedAt } = await domains.check(source);
+  const read = base => requestText(base + target.pathname + target.search, options);
+  let response;
+  let failure;
+  try { response = await read(origin); } catch (error) { failure = error; }
+  if ((failure || response.status >= 400) && Date.now() - checkedAt > 60000) {
+    const verified = await domains.check(source, { force: true });
+    if (verified.origin !== origin) return read(verified.origin);
+  }
+  if (failure) throw failure;
+  return response;
+}
+
+function requestText(url, options = {}) {
   const { headers = {}, method = 'GET', body = null, redirects = 0, maxRedirects = 6 } = options;
   return new Promise((resolve, reject) => {
     const u = new URL(url);
@@ -22,7 +42,7 @@ function fetchText(url, options = {}) {
           'Accept-Language': 'it-IT,it;q=0.9,en;q=0.8',
           ...headers,
         },
-        timeout: 25000,
+        timeout: options.timeout || 25000,
       },
       (res) => {
         if (
@@ -32,7 +52,7 @@ function fetchText(url, options = {}) {
         ) {
           res.resume();
           const next = new URL(res.headers.location, url).href;
-          return resolve(fetchText(next, { ...options, headers, method: 'GET', body: null, redirects: redirects + 1 }));
+          return resolve(requestText(next, { ...options, headers, method: 'GET', body: null, redirects: redirects + 1 }));
         }
         const chunks = [];
         res.on('data', (c) => chunks.push(c));
@@ -88,8 +108,13 @@ function pickPoster(images) {
 // ---------------------------------------------------------------------------
 
 const UNITY = {
-  base: 'https://animeunity.cv',
+  get base() { return domains.state.unity.origin; },
 };
+
+function unityEditions(variants) {
+  const languages = new Set((variants || []).map(v => v.language));
+  return [languages.has('ita') && 'dub', languages.has('jpn') && 'sub'].filter(Boolean);
+}
 
 function unityAnimeFromApi(a) {
   return {
@@ -99,7 +124,9 @@ function unityAnimeFromApi(a) {
     title: a.title,
     year: a.year,
     type: a.type,
-    episodes: a.total_episodes,
+    editions: unityEditions(a.variants),
+    episodes: Number(a.total_episodes) || null,
+    seasons: Number(a.total_seasons) || null,
     poster: pickPoster(a.images),
     score: a.score ? Number(a.score) : null,
     status: a.default_status,
@@ -124,6 +151,7 @@ async function unityLatestEpisodes() {
       episodeNumber: ep.number || null,
       episodeId: ep.id || null,
       language: e.language,
+      editions: unityEditions([e]),
       runtime: e.runtime,
       poster: pickPoster(anime.images),
     };
@@ -153,6 +181,7 @@ async function unityCalendar() {
         animeSlug: a.slug,
         title: a.title,
         poster: pickPoster(a.images),
+        editions: typeof it.isDub === 'boolean' ? [it.isDub ? 'dub' : 'sub'] : [],
         nextEpisodeNumber: it.nextEpisodeNumber,
         airingDay: it.airingDay,
         releaseTime: it.releaseTime,
@@ -163,9 +192,32 @@ async function unityCalendar() {
   return out;
 }
 
+async function unityEpisodeSummary(animeId) {
+  const page = await fetchJson(UNITY.base + '/api/anime/' + animeId + '/episodes');
+  return { episodes: Number(page.total) || null, editions: unityEditions((page.episodes || []).flatMap(ep => ep.videos || [])) };
+}
+
 async function unityEpisodes(animeId) {
-  const data = await fetchJson(`${UNITY.base}/api/anime/${animeId}/episodes`);
-  return (data.episodes || []).map((e) => ({
+  const url = `${UNITY.base}/api/anime/${animeId}/episodes`;
+  const first = await fetchJson(url);
+  const rows = new Map((first.episodes || []).map(ep => [ep.id, ep]));
+  const size = Number(first.tab_size);
+  // AnimeUnity pages by episode number, including missing and double episodes.
+  if (Number.isSafeInteger(size) && size > 0) {
+    const start = Number(first.start) || 1;
+    const end = (Number(first.offset) || start) + Number(first.total) - 1;
+    for (let next = start + size; next <= end;) {
+      const pages = [];
+      while (pages.length < 3 && next <= end) {
+        pages.push(fetchJson(url + '?start=' + next));
+        next += size;
+      }
+      for (const page of await Promise.all(pages)) {
+        for (const ep of page.episodes || []) rows.set(ep.id, ep);
+      }
+    }
+  }
+  return [...rows.values()].map((e) => ({
     number: e.number,
     id: e.id,
     videos: (e.videos || []).map((v) => ({
@@ -299,7 +351,7 @@ async function unityStreamFor(animeId, slug, episodeId) {
 // ---------------------------------------------------------------------------
 
 const SATURN = {
-  base: 'https://www.animesaturn.net',
+  get base() { return domains.state.saturn.origin; },
 };
 
 function saturnXorDecrypt(b64, key) {
@@ -313,11 +365,18 @@ function saturnXorDecrypt(b64, key) {
   return out;
 }
 
+function saturnEditions(title) {
+  if (/\(sub ita\)|streaming sub ita/i.test(title)) return ['sub'];
+  if (/\(ita\)|streaming ita\b/i.test(title)) return ['dub'];
+  return [];
+}
+
 function parseSaturnAnimeCard(html, href, title, poster) {
   return {
     source: 'saturn',
     id: href,
     slug: href.replace('/anime/', ''),
+    editions: saturnEditions(title),
     title: decodeEntities(title).replace(/ \(Sub ITA\)$/, '').replace(/ \(ITA\)$/, ''),
     poster,
   };
@@ -369,13 +428,14 @@ async function saturnLatestEpisodes() {
       const r = it.match(new RegExp('<' + name + '>([\\s\\S]*?)</' + name + '>'));
       return r ? decodeEntities(r[1]) : null;
     };
-    const title = tag('title');
+    const title = tag('category') || tag('title');
     const link = tag('link');
     const imgM = it.match(/<media:thumbnail[^>]*url="([^"]+)"/);
     const epM = link ? link.match(/\/episode\/([^/]+)\/ep-(\d+)/) : null;
     out.push({
       source: 'saturn',
-      title,
+      title: title?.replace(/ \((?:Sub )?ITA\)$/i, ''),
+      editions: saturnEditions(title),
       link,
       poster: imgM ? imgM[1] : null,
       pubDate: tag('pubDate'),
@@ -446,12 +506,15 @@ async function saturnDetails(animeSlug) {
   if (m) {
     try {
       const o = JSON.parse(m[1]);
+      const namedEdition = saturnEditions(o.name);
       meta = {
         name: o.name,
+        editions: namedEdition.length ? namedEdition : saturnEditions(html.match(/<title>([^<]*)<\/title>/i)?.[1]),
         description: o.description,
         genre: o.genre,
         year: o.datePublished,
         episodes: o.numberOfEpisodes,
+        seasons: Number(o.numberOfSeasons) || null,
         rating: o.aggregateRating ? o.aggregateRating.ratingValue : null,
         image: o.image,
       };
@@ -569,6 +632,7 @@ async function home(source) {
 }
 
 module.exports = {
+  domains,
   fetchText,
   fetchJson,
   searchAll,
@@ -579,6 +643,7 @@ module.exports = {
   unityArchive,
   unityCalendar,
   unityEpisodes,
+  unityEpisodeSummary,
   unityDetails,
   unityStreamFor,
   saturnSearch,

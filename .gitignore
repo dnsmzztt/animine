@@ -1,9 +1,9 @@
 node_modules/
+dist/
 npm-debug.log*
 .DS_Store
 Thumbs.db
 *.log
 .env
 .env.local
-data/progress.json
-data/watchlist.json
+/data/

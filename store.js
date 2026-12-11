@@ -3,7 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const DATA_DIR = path.join(__dirname, 'data');
+const DATA_DIR = process.env.ANIMINE_DATA_DIR || path.join(__dirname, 'data');
 const WATCHLIST_FILE = path.join(DATA_DIR, 'watchlist.json');
 const PROGRESS_FILE = path.join(DATA_DIR, 'progress.json');
 
@@ -41,6 +41,7 @@ function addToWatchlist(item) {
       title: item.title,
       poster: item.poster || null,
       year: item.year || null,
+      editions: Array.isArray(item.editions) ? item.editions.filter(e => e === 'dub' || e === 'sub') : [],
       addedAt: Date.now(),
     });
     saveJson(WATCHLIST_FILE, list);
@@ -57,12 +58,19 @@ function removeFromWatchlist(key) {
 
 // ---- progress: { "<source>:<animeKey>:<epNumber>": { position, duration, updatedAt } }
 function getProgress() {
-  return loadJson(PROGRESS_FILE, {});
+  const records = loadJson(PROGRESS_FILE, {});
+  for (const record of Object.values(records)) {
+    // Older versions wrote 0/0 exclusively when an episode ended.
+    if (record.completed === undefined) record.completed = record.duration === 0 && record.position === 0;
+  }
+  return records;
 }
 
-function setProgress(animeKey, epNumber, position, duration) {
+function setProgress(animeKey, epNumber, position, duration, completed = false, updatedAt = Date.now()) {
   const all = getProgress();
-  all[`${animeKey}:${epNumber}`] = { position, duration, updatedAt: Date.now() };
+  const key = animeKey + ':' + epNumber;
+  if (all[key] && all[key].updatedAt > updatedAt) return all;
+  all[key] = { position, duration, completed, updatedAt };
   saveJson(PROGRESS_FILE, all);
   return all;
 }
@@ -75,6 +83,15 @@ function clearProgress(animeKey, epNumber) {
 }
 
 module.exports = {
+  getDomains: () => loadJson(path.join(DATA_DIR, 'domains.json'), {}),
+  setDomain(source, origin) {
+    ensure();
+    const file = path.join(DATA_DIR, 'domains.json');
+    const domains = { ...loadJson(file, {}), [source]: origin };
+    const temp = file + '.' + process.pid + '.tmp';
+    fs.writeFileSync(temp, JSON.stringify(domains, null, 2));
+    fs.renameSync(temp, file);
+  },
   getWatchlist,
   addToWatchlist,
   removeFromWatchlist,
