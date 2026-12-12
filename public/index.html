@@ -11,14 +11,19 @@
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<div class="window-titlebar">
-  <div class="window-drag-area"><img src="/logo-wide.png" alt="AniMine" draggable="false"></div>
+<svg aria-hidden="true" width="0" height="0" style="position:absolute">
+  <symbol id="icon-back" viewBox="0 0 24 24">
+    <path d="M20 12H4m7-7-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+</svg>
+<div class="window-titlebar" aria-hidden="true">
+  <div class="window-drag-area"></div>
 </div>
 <div id="app">
   <header id="topbar">
     <picture class="nav-brand">
       <source media="(max-width: 720px)" srcset="/app-mark.png">
-      <img src="/logo-wide.png" alt="AniMine">
+      <img src="/logo-wide.png" alt="AniMine" draggable="false">
     </picture>
     <nav id="nav" aria-label="Navigazione principale">
       <button class="nav-item active" data-view="home"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V21h-6v-7H9v7H3z"/></svg> Home</button>
@@ -54,7 +59,10 @@
         <div class="row" id="resume-row"></div>
       </div>
       <div class="section">
-        <div class="section-head"><h2>Ultime uscite</h2><button class="link-btn section-action" id="releases-open" aria-label="Vedi tutte le ultime uscite">Vedi tutte</button></div>
+        <div class="section-head">
+          <h2>Ultime uscite</h2>
+          <button class="action-btn section-action" id="releases-open" aria-label="Vedi tutte le ultime uscite">Vedi tutte</button>
+        </div>
         <div class="row" id="latest-row"></div>
       </div>
       <div class="section">
@@ -68,9 +76,18 @@
     </section>
 
     <section id="view-releases" class="view hidden">
-      <button class="link-btn" id="releases-back">← Home</button>
+      <button class="action-btn back-btn" id="releases-back" aria-label="Torna alla Home">
+        <svg aria-hidden="true"><use href="#icon-back"/></svg>Home
+      </button>
       <div class="section">
-        <div class="section-head"><h2 id="releases-title" tabindex="-1">Ultime uscite</h2><button class="link-btn section-action" id="releases-refresh">Aggiorna</button></div>
+        <div class="section-head">
+          <h2 id="releases-title" tabindex="-1">Ultime uscite</h2>
+          <button class="action-btn section-action" id="releases-refresh">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/>
+            </svg>Aggiorna
+          </button>
+        </div>
         <p id="releases-source" class="muted"></p>
         <div class="grid" id="releases-grid"></div>
         <p id="releases-status" class="muted" role="status"></p>
@@ -100,14 +117,16 @@
       <div class="section">
         <div class="section-head"><h2 id="search-heading" tabindex="-1">Risultati</h2></div>
         <p id="search-status" class="muted" role="status"></p>
-        <button id="search-retry" class="link-btn hidden" type="button">Riprova la ricerca</button>
+        <button id="search-retry" class="action-btn hidden" type="button">Riprova la ricerca</button>
         <div class="grid" id="results-grid"></div>
       </div>
     </section>
 
     <!-- DETAIL -->
     <section id="view-detail" class="view hidden">
-      <button class="link-btn" id="btn-back">← Indietro</button>
+      <button class="action-btn back-btn" id="btn-back">
+        <svg aria-hidden="true"><use href="#icon-back"/></svg>Indietro
+      </button>
       <div id="detail-hero"></div>
       <div class="section">
         <div class="section-head episode-heading">
@@ -130,7 +149,7 @@
     <!-- PLAYER -->
     <section id="view-player" class="view hidden">
       <header class="watch-header">
-        <button class="p-top-back" id="btn-player-back" aria-label="Torna alla serie" title="Torna alla serie"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button>
+        <button class="action-btn back-btn" id="btn-player-back" aria-label="Torna alla serie" title="Torna alla serie"><svg aria-hidden="true"><use href="#icon-back"/></svg></button>
         <div class="watch-heading">
           <p id="queue-meta"></p>
           <h1 id="queue-title"></h1>
@@ -226,7 +245,7 @@
 
 <dialog id="source-dialog" aria-labelledby="source-heading">
   <header class="source-heading">
-    <button class="source-icon" id="domain-back" aria-label="Torna alle fonti" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></button>
+    <button class="source-icon" id="domain-back" aria-label="Torna alle fonti" hidden><svg aria-hidden="true"><use href="#icon-back"/></svg></button>
     <h2 id="source-heading">Fonti del catalogo</h2>
     <button class="source-icon" id="source-close" aria-label="Chiudi fonti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
   </header>
@@ -251,7 +270,7 @@
   <form id="domain-form" hidden>
     <div class="domain-current">
       <div><span class="domain-label">Dominio in uso</span><strong id="domain-host"></strong></div>
-      <button id="domain-edit" type="button" class="domain-link">Modifica</button>
+      <button id="domain-edit" type="button" class="action-btn">Modifica</button>
     </div>
     <div id="domain-entry" hidden>
       <label for="domain-url">Nuovo indirizzo</label>

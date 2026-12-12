@@ -907,7 +907,7 @@ function renderDetail() {
     </div>
     ${plot || meta?.genres?.length ? `<div class="series-about">
       ${plot ? `<h2>Trama</h2><p id="series-plot"></p>` : ''}
-      ${plot.length > 300 ? '<button id="plot-more" class="link-btn" aria-expanded="false">Leggi tutto</button>' : ''}
+      ${plot.length > 300 ? '<button id="plot-more" class="action-btn" aria-controls="series-plot" aria-expanded="false">Leggi tutto</button>' : ''}
       ${meta?.genres?.length ? `<div class="series-genres">${meta.genres.slice(0,6).map(g => `<span>${esc(g)}</span>`).join('')}</div>` : ''}
     </div>` : ''}`;
   if (banner) $('.series-backdrop').style.backgroundImage = 'url(' + JSON.stringify(banner) + ')';
