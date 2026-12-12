@@ -9,20 +9,39 @@ let mainWindow;
 let server;
 const windows = process.platform === 'win32';
 const windowBackground = windows ? '#00000000' : '#0b0d14';
+const windowRadius = 14;
+
+// Il rosso della X nativa viene disegnato sopra il bordo CSS. Ritagliamo solo
+// l'angolo in alto a destra, seguendo la curva al centro di ogni riga.
+function closeButtonShape(width, height, radius) {
+  const rows = [];
+  for (let y = 0; y < radius; y++) {
+    const dy = radius - y - 0.5;
+    const inset = Math.round(radius - Math.sqrt(radius ** 2 - dy ** 2));
+    rows.push({ x: 0, y, width: width - inset, height: 1 });
+  }
+  rows.push({ x: 0, y: radius, width, height: height - radius });
+  return rows;
+}
 
 function syncWindowCorners(win) {
-  let lastRounded;
+  let lastRadius, lastWidth, lastHeight;
   // Su Windows una finestra trasparente può restituire false da isFullScreen anche dopo l'ingresso.
   let fullscreen = false;
   const sync = () => {
     if (win.isDestroyed() || win.isMinimized()) return;
-    const rounded = !fullscreen && !win.isMaximized() && !win.isSnapped();
-    if (rounded === lastRounded) return;
-    lastRounded = rounded;
-    win.webContents.send('window-corners', rounded);
+    const radius = fullscreen || win.isMaximized() || win.isSnapped() ? 0 : windowRadius;
+    const [width, height] = win.getSize();
+    const radiusChanged = radius !== lastRadius;
+    if (!radiusChanged && (!radius || (width === lastWidth && height === lastHeight))) return;
+    lastRadius = radius;
+    lastWidth = width;
+    lastHeight = height;
+    win.setShape(radius ? closeButtonShape(width, height, radius) : []);
+    if (radiusChanged) win.webContents.send('window-corners', radius);
   };
   win.webContents.on('dom-ready', () => {
-    lastRounded = undefined;
+    lastRadius = undefined;
     sync();
   });
   win.on('enter-full-screen', () => {

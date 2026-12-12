@@ -904,7 +904,6 @@ body.watching #main { width: 100%; max-width: 1780px; margin: 0 auto; padding: c
 
 .window-titlebar { display: none; }
 .desktop-shell { --chrome-height: env(titlebar-area-height, 36px); --window-radius: 0px; }
-.desktop-shell.window-rounded { --window-radius: 14px; }
 .desktop-shell, .desktop-shell body { background: transparent; overflow: hidden; }
 .desktop-shell body { padding-top: var(--chrome-height); }
 .desktop-shell.window-rounded body::after {
