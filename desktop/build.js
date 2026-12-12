@@ -5,6 +5,7 @@ const path = require('node:path');
 if (process.platform !== 'win32') throw new Error('Esegui la build Windows su Windows.');
 const root = path.resolve(__dirname, '..');
 const { NtExecutable, NtExecutableResource, Data, Resource } = require('resedit');
+const { productName, version } = require('../package.json');
 const runtime = path.dirname(require('electron'));
 const output = path.join(root, 'dist', 'AniMine');
 const bundle = path.join(output, 'resources', 'app');
@@ -19,6 +20,18 @@ const icon = Data.IconFile.from(fs.readFileSync(path.join(__dirname, 'AniMine.ic
 const groups = Resource.IconGroupEntry.fromEntries(resources.entries);
 for (const { id, lang } of groups.length ? groups : [{ id: 1, lang: 1033 }]) {
   Resource.IconGroupEntry.replaceIconsForResource(resources.entries, id, lang, icon.icons.map(item => item.data));
+}
+for (const info of Resource.VersionInfo.fromEntries(resources.entries)) {
+  info.setFileVersion(version);
+  info.setProductVersion(version);
+  for (const lang of info.getAllLanguagesForStringValues()) {
+    info.setStringValues(lang, {
+      CompanyName: productName, FileDescription: productName, ProductName: productName,
+      InternalName: `${productName}.exe`, OriginalFilename: `${productName}.exe`,
+      FileVersion: version, ProductVersion: version,
+    });
+  }
+  info.outputToResourceEntries(resources.entries);
 }
 resources.outputResource(exe);
 fs.writeFileSync(path.join(output, 'AniMine.exe'), Buffer.from(exe.generate()));
