@@ -7,7 +7,49 @@ app.setName('AniMine');
 app.setAppUserModelId('it.animine.desktop');
 let mainWindow;
 let server;
-const windowBackground = '#0b0d14';
+const windows = process.platform === 'win32';
+const windowBackground = windows ? '#00000000' : '#0b0d14';
+
+function syncWindowCorners(win) {
+  let lastRounded;
+  // Su Windows una finestra trasparente può restituire false da isFullScreen anche dopo l'ingresso.
+  let fullscreen = false;
+  const sync = () => {
+    if (win.isDestroyed() || win.isMinimized()) return;
+    const rounded = !fullscreen && !win.isMaximized() && !win.isSnapped();
+    if (rounded === lastRounded) return;
+    lastRounded = rounded;
+    win.webContents.send('window-corners', rounded);
+  };
+  win.webContents.on('dom-ready', () => {
+    lastRounded = undefined;
+    sync();
+  });
+  win.on('enter-full-screen', () => {
+    fullscreen = true;
+    sync();
+  });
+  win.on('leave-full-screen', () => {
+    fullscreen = false;
+    sync();
+  });
+  for (const event of ['resize', 'maximize', 'unmaximize', 'restore']) {
+    win.on(event, sync);
+  }
+
+  // La barra trasparente riceve il doppio clic ma Windows può ignorare la massimizzazione.
+  const WM_NCLBUTTONDBLCLK = 0x00A3;
+  const HTCAPTION = 2;
+  win.hookWindowMessage(WM_NCLBUTTONDBLCLK, hit => {
+    if (hit.readUInt32LE(0) !== HTCAPTION || fullscreen) return;
+    const maximized = win.isMaximized();
+    setImmediate(() => {
+      if (win.isDestroyed() || win.isMaximized() !== maximized) return;
+      if (maximized) win.unmaximize();
+      else win.maximize();
+    });
+  });
+}
 
 async function openLibrary() {
   process.env.ANIMINE_DATA_DIR ||= path.join(app.getPath('userData'), 'library');
@@ -19,12 +61,16 @@ async function openLibrary() {
   const origin = 'http://127.0.0.1:18787';
   mainWindow = new BrowserWindow({
     title: 'AniMine', width: 1340, height: 850, minWidth: 360, minHeight: 320,
-    titleBarStyle: 'hidden', roundedCorners: true,
+    titleBarStyle: 'hidden', roundedCorners: true, show: false,
+    ...(windows && { frame: false, transparent: true, thickFrame: true }),
     titleBarOverlay: { color: windowBackground, symbolColor: '#abb3c6', height: 36 },
     backgroundColor: windowBackground, autoHideMenuBar: true,
     icon: path.join(__dirname, 'AniMine.ico'),
-    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false,
+      preload: path.join(__dirname, 'preload.js') },
   });
+  if (windows) syncWindowCorners(mainWindow);
+  mainWindow.once('ready-to-show', () => mainWindow.show());
   mainWindow.removeMenu();
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   mainWindow.webContents.on('will-navigate', (event, url) => {

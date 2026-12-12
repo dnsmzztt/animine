@@ -43,11 +43,15 @@
           <div class="hero-kicker" id="hero-kicker">In evidenza</div>
           <h1 id="hero-title">Caricamento…</h1>
           <div class="hero-meta" id="hero-meta"></div>
-          <div class="hero-actions">
+          <div class="hero-actions hidden">
             <button class="btn primary" id="hero-play">▶ Guarda</button>
             <button class="btn ghost" id="hero-info">Dettagli</button>
           </div>
         </div>
+      </div>
+      <div class="section hidden" id="resume-section">
+        <div class="section-head"><h2>Continua a guardare</h2></div>
+        <div class="row" id="resume-row"></div>
       </div>
       <div class="section">
         <div class="section-head"><h2>Ultime uscite</h2><button class="link-btn section-action" id="releases-open" aria-label="Vedi tutte le ultime uscite">Vedi tutte</button></div>
@@ -106,7 +110,15 @@
       <button class="link-btn" id="btn-back">← Indietro</button>
       <div id="detail-hero"></div>
       <div class="section">
-        <div class="section-head"><h2>Episodi</h2><span class="muted" id="ep-count"></span></div>
+        <div class="section-head episode-heading">
+          <h2>Episodi</h2><span class="muted" id="ep-count"></span>
+          <form id="episode-jump" class="hidden">
+            <label for="episode-number">Vai all’episodio</label>
+            <input id="episode-number" inputmode="decimal" autocomplete="off" maxlength="24" required>
+            <button type="submit" class="btn ghost">Vai</button>
+          </form>
+        </div>
+        <p id="episode-notice" class="muted" role="status"></p>
         <div class="ep-grid" id="ep-grid"></div>
       </div>
       <div class="section hidden" id="related-section">

@@ -122,7 +122,7 @@ function unityAnimeFromApi(a) {
     source: 'unity',
     id: a.id,
     slug: a.slug,
-    title: a.title,
+    title: decodeEntities(a.title || ''),
     year: a.year,
     type: a.type,
     editions: unityEditions(a.variants),
@@ -152,7 +152,7 @@ async function latestReleases(source, page = 1) {
       source: 'unity',
       animeId: anime.id || null,
       animeSlug: anime.slug || null,
-      title: anime.title || null,
+      title: anime.title ? decodeEntities(anime.title) : null,
       episodeNumber: ep.number,
       episodeId: ep.id || null,
       language: e.language,
@@ -190,7 +190,7 @@ async function unityCalendar() {
         day,
         animeId: a.id,
         animeSlug: a.slug,
-        title: a.title,
+        title: decodeEntities(a.title || ''),
         poster: pickPoster(a.images),
         editions: typeof it.isDub === 'boolean' ? [it.isDub ? 'dub' : 'sub'] : [],
         nextEpisodeNumber: it.nextEpisodeNumber,
@@ -255,13 +255,10 @@ async function unityDetails(animeId, slug, episodeId) {
   let anime = null;
   if (am) {
     try {
-      const raw = am[1]
-        .replace(/&quot;/g, '"')
-        .replace(/&amp;/g, '&')
-        .replace(/&#039;/g, "'")
-        .replace(/&lt;/g, '<')
-        .replace(/&gt;/g, '>');
-      anime = JSON.parse('{' + raw + '}');
+      anime = JSON.parse('{' + decodeEntities(am[1]) + '}');
+      // I testi possono contenere entità anche dopo la decodifica dell'attributo data-page.
+      if (typeof anime.plot === 'string') anime.plot = decodeEntities(anime.plot);
+      if (typeof anime.title === 'string') anime.title = decodeEntities(anime.title);
     } catch (e) {
       /* metadati opzionali */
     }
@@ -509,23 +506,38 @@ async function saturnOngoing() {
   return items;
 }
 
+const saturnPages = new Map();
+
+// La scheda e la coda richiedono la stessa pagina, spesso in parallelo.
+function saturnPage(animeSlug) {
+  const url = `${SATURN.base}/anime/${animeSlug}`;
+  if (!saturnPages.has(url)) {
+    const pending = fetchText(url).then(page => {
+      if (page.status !== 200) throw new Error(`anime HTTP ${page.status}`);
+      return page.text;
+    }).finally(() => saturnPages.delete(url));
+    saturnPages.set(url, pending);
+  }
+  return saturnPages.get(url);
+}
+
 async function saturnDetails(animeSlug) {
-  const page = await fetchText(`${SATURN.base}/anime/${animeSlug}`);
-  if (page.status !== 200) throw new Error(`anime HTTP ${page.status}`);
-  const html = page.text;
+  const html = await saturnPage(animeSlug);
   const m = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
   let meta = null;
   if (m) {
     try {
       const o = JSON.parse(m[1]);
       const namedEdition = saturnEditions(o.name);
+      const story = html.match(/<div\b[^>]*\bclass="[^"]*\bstory-clip\b[^"]*"[^>]*>([\s\S]*?)<\/div>/i)?.[1];
+      const plot = story?.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').trim();
       meta = {
         name: o.name,
         editions: namedEdition.length ? namedEdition : saturnEditions(html.match(/<title>([^<]*)<\/title>/i)?.[1]),
-        description: o.description,
+        description: plot ? decodeEntities(plot) : o.description,
         genre: o.genre,
         year: o.datePublished,
-        episodes: o.numberOfEpisodes,
+        episodes: Number(o.numberOfEpisodes) > 0 ? o.numberOfEpisodes : parseSaturnEpisodes(html).length || null,
         seasons: Number(o.numberOfSeasons) || null,
         rating: o.aggregateRating ? o.aggregateRating.ratingValue : null,
         image: o.image,
@@ -537,10 +549,7 @@ async function saturnDetails(animeSlug) {
   return meta;
 }
 
-async function saturnEpisodes(animeSlug) {
-  const page = await fetchText(`${SATURN.base}/anime/${animeSlug}`);
-  if (page.status !== 200) throw new Error(`anime HTTP ${page.status}`);
-  const html = page.text;
+function parseSaturnEpisodes(html) {
   const eps = [];
   const seen = new Set();
   const re = /href="(\/episode\/[^"]+\/ep-(\d+(?:[.-]\d+)*))"/g;
@@ -550,7 +559,12 @@ async function saturnEpisodes(animeSlug) {
     seen.add(m[1]);
     eps.push({ url: m[1], number: m[2] });
   }
-  return eps;
+  // I collegamenti rapidi alla prima e all'ultima puntata precedono la lista.
+  return eps.sort((a, b) => parseFloat(a.number) - parseFloat(b.number));
+}
+
+async function saturnEpisodes(animeSlug) {
+  return parseSaturnEpisodes(await saturnPage(animeSlug));
 }
 
 async function saturnResolveStream(animeSlug, epNumber) {

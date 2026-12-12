@@ -41,6 +41,11 @@ async function readBody(req) {
   throw Object.assign(new Error('Corpo JSON non valido'), { statusCode: 400 });
 }
 
+function validEpisode(animeKey, epNumber) {
+  return typeof animeKey === 'string' && animeKey.trim() !== '' &&
+    (Number.isFinite(epNumber) || (typeof epNumber === 'string' && epNumber.trim() !== ''));
+}
+
 const server = http.createServer(async (req, res) => {
   let url;
   try { url = new URL(req.url, `http://${req.headers.host}`); }
@@ -163,8 +168,9 @@ const server = http.createServer(async (req, res) => {
 
     if (route === '/api/watchlist' && req.method === 'POST') {
       const body = await readBody(req);
+      const validUnityId = (typeof body.id === 'number' || typeof body.id === 'string') && /^\d+$/.test(body.id);
       if (!['unity', 'saturn'].includes(body.source) || typeof body.title !== 'string' || !body.title.trim() ||
-          typeof body.slug !== 'string' || !body.slug.trim() || (body.source === 'unity' && !/^\d+$/.test(body.id))) {
+          typeof body.slug !== 'string' || !body.slug.trim() || (body.source === 'unity' && !validUnityId)) {
         return sendJson(res, 400, { error: 'Titolo non valido' });
       }
       const list = store.addToWatchlist(body);
@@ -184,19 +190,26 @@ const server = http.createServer(async (req, res) => {
 
     if (route === '/api/progress' && req.method === 'POST') {
       const body = await readBody(req);
-      const { animeKey, epNumber, position, duration, completed, updatedAt } = body;
-      if (typeof animeKey !== 'string' || epNumber == null || !Number.isFinite(position) ||
+      const { animeKey, epNumber, position, duration, completed, updatedAt, series } = body;
+      if (!validEpisode(animeKey, epNumber) || !Number.isFinite(position) ||
           !Number.isFinite(duration) || position < 0 || duration < position ||
+          (completed !== undefined && typeof completed !== 'boolean') ||
           (updatedAt !== undefined && !Number.isSafeInteger(updatedAt))) {
         return sendJson(res, 400, { error: 'Progresso non valido' });
       }
+      const minimal = req.headers.prefer === 'return=minimal';
       const all = store.setProgress(animeKey, epNumber, position, duration,
-        completed === true || (completed === undefined && duration === 0 && position === 0), updatedAt);
+        completed === true || (completed === undefined && duration === 0 && position === 0), updatedAt, series, minimal);
+      if (minimal) {
+        res.writeHead(204, { 'Preference-Applied': 'return=minimal' });
+        return res.end();
+      }
       return sendJson(res, 200, { progress: all });
     }
 
     if (route === '/api/progress/clear' && req.method === 'POST') {
       const body = await readBody(req);
+      if (!validEpisode(body.animeKey, body.epNumber)) return sendJson(res, 400, { error: 'Progresso non valido' });
       const all = store.clearProgress(body.animeKey, body.epNumber);
       return sendJson(res, 200, { progress: all });
     }

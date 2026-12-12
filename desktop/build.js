@@ -22,7 +22,7 @@ for (const { id, lang } of groups.length ? groups : [{ id: 1, lang: 1033 }]) {
 }
 resources.outputResource(exe);
 fs.writeFileSync(path.join(output, 'AniMine.exe'), Buffer.from(exe.generate()));
-for (const name of ['package.json', 'server.js', 'sources.js', 'source-domains.js', 'store.js', 'desktop/main.js', 'desktop/AniMine.ico', 'public']) {
+for (const name of ['package.json', 'server.js', 'sources.js', 'source-domains.js', 'store.js', 'desktop/main.js', 'desktop/preload.js', 'desktop/AniMine.ico', 'public']) {
   fs.cpSync(path.join(root, name), path.join(bundle, name), { recursive: true });
 }
 const executable = path.join(output, 'AniMine.exe');
