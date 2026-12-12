@@ -45,6 +45,7 @@ function requestText(url, options = {}) {
         timeout: options.timeout || 25000,
       },
       (res) => {
+        res.on('error', reject);
         if (
           [301, 302, 303, 307, 308].includes(res.statusCode) &&
           res.headers.location &&
@@ -138,9 +139,13 @@ async function unitySearch(query) {
   return (data.data || []).map(unityAnimeFromApi);
 }
 
-async function unityLatestEpisodes() {
-  const data = await fetchJson(`${UNITY.base}/api/home/latest-episodes`);
-  return (data.data || []).map((e) => {
+async function latestReleases(source, page = 1) {
+  if (source === 'saturn') {
+    return { results: await saturnLatestEpisodes(), nextPage: null };
+  }
+  const data = await fetchJson(`${UNITY.base}/api/home/latest-episodes?page=${page}`);
+  if (!Array.isArray(data.data)) throw new Error('Feed delle uscite non riconosciuto');
+  const results = data.data.filter(e => e?.episode?.anime?.id && e.episode.anime.slug && e.episode.number != null).map((e) => {
     const ep = e.episode || {};
     const anime = ep.anime || {};
     return {
@@ -148,14 +153,20 @@ async function unityLatestEpisodes() {
       animeId: anime.id || null,
       animeSlug: anime.slug || null,
       title: anime.title || null,
-      episodeNumber: ep.number || null,
+      episodeNumber: ep.number,
       episodeId: ep.id || null,
       language: e.language,
       editions: unityEditions([e]),
       runtime: e.runtime,
       poster: pickPoster(anime.images),
+      banner: anime.image_variants?.banner?.['1900'] || anime.images?.banner || null,
     };
   });
+  return { results, nextPage: Number(data.current_page) === page && page < Number(data.last_page) ? page + 1 : null };
+}
+
+async function unityLatestEpisodes() {
+  return (await latestReleases('unity')).results;
 }
 
 async function unityTopAnime() {
@@ -426,12 +437,13 @@ async function saturnLatestEpisodes() {
   for (const it of items) {
     const tag = (name) => {
       const r = it.match(new RegExp('<' + name + '>([\\s\\S]*?)</' + name + '>'));
-      return r ? decodeEntities(r[1]) : null;
+      return r ? decodeEntities(r[1].trim().replace(/^<!\[CDATA\[([\s\S]*)\]\]>$/, '$1')) : null;
     };
     const title = tag('category') || tag('title');
     const link = tag('link');
     const imgM = it.match(/<media:thumbnail[^>]*url="([^"]+)"/);
-    const epM = link ? link.match(/\/episode\/([^/]+)\/ep-(\d+)/) : null;
+    const epM = link?.match(/\/episode\/([^/]+)\/ep-(\d+(?:[.-]\d+)*)(?:[/?#]|$)/);
+    if (!epM || !title) continue;
     out.push({
       source: 'saturn',
       title: title?.replace(/ \((?:Sub )?ITA\)$/i, ''),
@@ -531,12 +543,12 @@ async function saturnEpisodes(animeSlug) {
   const html = page.text;
   const eps = [];
   const seen = new Set();
-  const re = /href="(\/episode\/[^"]+\/ep-\d+)"/g;
+  const re = /href="(\/episode\/[^"]+\/ep-(\d+(?:[.-]\d+)*))"/g;
   let m;
   while ((m = re.exec(html)) !== null) {
     if (seen.has(m[1])) continue;
     seen.add(m[1]);
-    eps.push({ url: m[1], number: m[1].match(/ep-(\d+)$/)[1] });
+    eps.push({ url: m[1], number: m[2] });
   }
   return eps;
 }
@@ -636,6 +648,7 @@ module.exports = {
   fetchText,
   fetchJson,
   searchAll,
+  latestReleases,
   home,
   unitySearch,
   unityLatestEpisodes,

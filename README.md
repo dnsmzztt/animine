@@ -34,10 +34,12 @@ Con Node installato, esegui `node server.js` e apri [AniMine in locale](http://l
 
 ## Comandi
 
+In Home, **Ultime uscite → Vedi tutte** apre gli episodi della fonte selezionata. Su AnimeUnity puoi caricare le pagine precedenti con **Carica altre uscite**. Su AnimeSaturn trovi gli episodi del feed RSS. Seleziona una copertina per aprire la puntata nell’edizione indicata. **Aggiorna** ricarica le uscite più recenti.
+
 Nella libreria puoi spostare il focus con le frecce e aprire un titolo con Invio. Nel player, con il focus sul video, le frecce orizzontali spostano la riproduzione di dieci secondi. La freccia verso il basso raggiunge i controlli. Spazio e K comandano la riproduzione, M l’audio e F il fullscreen. Esc torna alla serie.
 
 Sul desktop trovi l’elenco degli episodi accanto al video. Sul telefono in verticale è sotto il player. Ogni riga indica se una puntata è in visione, è stata completata o ha un punto di ripresa. Puoi regolare la velocità dalla barra video e l’avanzamento automatico dal pannello Episodi.
 
 ## Verifica dei progressi
 
-Esegui `npm test` per verificare la lettura dei dati precedenti e l’ordine dei salvataggi.
+Esegui `npm test` per verificare i feed delle uscite, i domini delle fonti, la lettura dei dati precedenti e l’ordine dei salvataggi.

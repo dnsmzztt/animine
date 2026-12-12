@@ -50,7 +50,7 @@
         </div>
       </div>
       <div class="section">
-        <div class="section-head"><h2>Ultimi episodi</h2></div>
+        <div class="section-head"><h2>Ultime uscite</h2><button class="link-btn section-action" id="releases-open" aria-label="Vedi tutte le ultime uscite">Vedi tutte</button></div>
         <div class="row" id="latest-row"></div>
       </div>
       <div class="section">
@@ -60,6 +60,17 @@
       <div class="section" id="calendar-section">
         <div class="section-head"><h2>In onda oggi</h2></div>
         <div class="row" id="calendar-row"></div>
+      </div>
+    </section>
+
+    <section id="view-releases" class="view hidden">
+      <button class="link-btn" id="releases-back">← Home</button>
+      <div class="section">
+        <div class="section-head"><h2 id="releases-title" tabindex="-1">Ultime uscite</h2><button class="link-btn section-action" id="releases-refresh">Aggiorna</button></div>
+        <p id="releases-source" class="muted"></p>
+        <div class="grid" id="releases-grid"></div>
+        <p id="releases-status" class="muted" role="status"></p>
+        <button class="btn ghost hidden" id="releases-more">Carica altre uscite</button>
       </div>
     </section>
 
@@ -83,7 +94,9 @@
     <!-- SEARCH -->
     <section id="view-search" class="view hidden">
       <div class="section">
-        <div class="section-head"><h2>Risultati</h2></div>
+        <div class="section-head"><h2 id="search-heading" tabindex="-1">Risultati</h2></div>
+        <p id="search-status" class="muted" role="status"></p>
+        <button id="search-retry" class="link-btn hidden" type="button">Riprova la ricerca</button>
         <div class="grid" id="results-grid"></div>
       </div>
     </section>
@@ -133,9 +146,9 @@
           </div>
 
           <!-- flash play/pausa al centro -->
-          <div class="p-center-flash hidden" id="p-center-flash"></div>
+          <div class="p-center-flash hidden" id="p-center-flash" aria-hidden="true"></div>
 
-          <div class="player-dock">
+          <div class="player-dock" inert>
             <p id="edition-status" role="status"></p>
             <div class="episode-actions">
               <button class="episode-action hidden" id="skip-intro">Salta intro</button>
@@ -147,11 +160,11 @@
                 <div class="p-seek-progress" id="p-seek-progress"></div>
               </div>
               <div class="p-btnrow">
-                <button class="p-btn" id="p-play" title="Play/Pausa (spazio)"><svg viewBox="0 0 24 24" fill="currentColor"><path id="p-play-icon" d="M8 5v14l11-7z"/></svg></button>
+                <button class="p-btn" id="p-play" title="Riproduci (spazio)" aria-label="Riproduci"><svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path id="p-play-icon" d="M8 5v14l11-7z"/></svg></button>
                 <div class="p-time" id="p-time">0:00 / 0:00</div>
                 <div class="p-spacer"></div>
                 <div class="p-vol">
-                  <button class="p-btn" id="p-mute" title="Mute (m)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H3v6h3l5 4V5z" fill="currentColor" stroke="none"/><path id="p-vol-on" d="M15.5 8.5a5 5 0 010 7M18.5 5.5a9 9 0 010 13"/><path id="p-vol-off" class="hidden" d="M16 9l6 6M22 9l-6 6"/></svg></button>
+                  <button class="p-btn" id="p-mute" title="Disattiva audio (M)" aria-label="Disattiva audio"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H3v6h3l5 4V5z" fill="currentColor" stroke="none"/><path id="p-vol-on" d="M15.5 8.5a5 5 0 010 7M18.5 5.5a9 9 0 010 13"/><path id="p-vol-off" class="hidden" d="M16 9l6 6M22 9l-6 6"/></svg></button>
                   <input type="range" id="p-volume" aria-label="Volume" min="0" max="100" value="100">
                 </div>
                 <details id="player-language" class="hidden">
@@ -164,13 +177,13 @@
                   </div>
                 </details>
                 <label class="speed-control" title="Velocità di riproduzione">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.6 18a9 9 0 1 1 14.8 0H4.6Z"/><path d="m12 13 4-5M6 12h1m10 0h1M9 7l.5 1"/><circle cx="12" cy="13" r="1" fill="currentColor"/></svg>
+                  <span id="p-speed-value" aria-hidden="true">1×</span>
                   <select id="p-speed" aria-label="Velocità di riproduzione" title="Velocità">
                     <option value="0.75">0,75×</option><option value="1" selected>1×</option>
                     <option value="1.25">1,25×</option><option value="1.5">1,5×</option><option value="2">2×</option>
                   </select>
                 </label>
-                <button class="p-btn" id="p-fullscreen" title="Fullscreen (f)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 00-2 2v3M16 3h3a2 2 0 012 2v3M8 21H5a2 2 0 01-2-2v-3M16 21h3a2 2 0 002-2v-3"/></svg></button>
+                <button class="p-btn" id="p-fullscreen" title="Schermo intero (F)" aria-label="Schermo intero"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 00-2 2v3M16 3h3a2 2 0 012 2v3M8 21H5a2 2 0 01-2-2v-3M16 21h3a2 2 0 002-2v-3"/></svg></button>
               </div>
             </div>
           </div>
@@ -186,7 +199,6 @@
     </section>
 
     <div id="toast" role="status" class="hidden"></div>
-    <div id="errors" class="muted small"></div>
     </main>
 </div>
 
@@ -196,7 +208,7 @@
     <input id="gq" aria-label="Cerca un anime" type="search" placeholder="Cerca un anime…" autocomplete="off" enterkeyhint="search" autofocus>
     <button id="search-close" type="button" aria-label="Chiudi ricerca">×</button>
   </form>
-  <div id="gq-results" class="gq-results hidden" aria-label="Suggerimenti"></div>
+  <div id="gq-results" class="gq-results hidden" role="region" aria-label="Suggerimenti"></div>
   <p class="search-hint"><kbd>Ctrl</kbd> + <kbd>F</kbd> per aprire la ricerca da qualsiasi pagina</p>
 </dialog>
 

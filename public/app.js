@@ -8,12 +8,10 @@ const $$ = (sel) => [...document.querySelectorAll(sel)];
 const state = {
   source: localStorage.getItem('animaflow:source') === 'saturn' ? 'saturn' : 'unity',
   view: 'home',
-  home: null,
   watchlist: [],
   progress: {},
   detail: null,      // { source, item, meta, episodes, related }
   player: null,      // { hls, item, ep, epList, idx, auto }
-  searchTimer: null,
 };
 
 // ---------------------------------------------------------------------------
@@ -40,10 +38,6 @@ function toast(msg) {
   t._timer = setTimeout(() => t.classList.add('hidden'), 2200);
 }
 
-function showErrors(errors) {
-  $('#errors').textContent = errors && errors.length ? 'Errori: ' + errors.join(' | ') : '';
-}
-
 function fmtTime(s) {
   if (!isFinite(s) || s <= 0) return '0:00';
   const m = Math.floor(s / 60);
@@ -61,6 +55,7 @@ function showView(name) {
   document.body.classList.toggle('watching', name === 'player');
   $$('.view').forEach((v) => v.classList.add('hidden'));
   $('#view-' + name).classList.remove('hidden');
+  for (const card of $$('#view-' + name + ' [data-progress-key]')) updateEpisodeProgress(card);
   $$('.nav-item[data-view]').forEach(b => {
     b.classList.toggle('active', b.dataset.view === name);
     if (b.dataset.view === name) b.setAttribute('aria-current', 'page');
@@ -79,6 +74,19 @@ function cardAction(card, title, action) {
   button.setAttribute('aria-label', title);
   button.onclick = action;
   card.prepend(button);
+}
+
+function cardPoster(url) {
+  return url ? `<img class="poster" src="${esc(url)}" alt="" loading="lazy">` : '<div class="noimg" aria-hidden="true"></div>';
+}
+
+function updateEpisodeProgress(card) {
+  const record = state.progress[card.dataset.progressKey];
+  const pct = record?.completed ? 100 : record?.duration > 0 ? Math.min(99, Math.round(100 * record.position / record.duration)) : 0;
+  const badge = card.querySelector('.badge.ep');
+  badge.classList.toggle('hidden', pct === 0);
+  badge.textContent = record?.completed ? 'Visto' : pct + '%';
+  card.querySelector('.episode-progress').style.width = pct + '%';
 }
 
 function sourceName(source) {
@@ -145,50 +153,44 @@ function animeCard(it) {
   const score = it.score ? `<span class="badge score">★ ${it.score.toFixed(1)}</span>` : '';
   card.innerHTML = `
     <div class="poster-wrap">
-      ${it.poster ? `<img class="poster" src="${esc(it.poster)}" alt="" loading="lazy">` : '<div class="noimg">🎬</div>'}
+      ${cardPoster(it.poster)}
       <div class="ep-overlay">
         <div class="card-badges"><span class="badge ${it.source}">${sourceName(it.source).toUpperCase()}</span><span class="edition-badges">${editionBadges(it)}</span></div>
         ${score}
       </div>
-      <button class="fav-btn ${faved ? 'faved' : ''}" title="Preferiti">${faved ? '♥' : '♡'}</button>
+      <button class="fav-btn ${faved ? 'faved' : ''}" data-fav-key="${esc(favKey)}" aria-label="Preferiti · ${esc(it.title)}" aria-pressed="${faved}" title="Preferiti">${faved ? '♥' : '♡'}</button>
     </div>
     ${cardCaption(it.title, seriesCounts(it), it.year)}`;
   if (!Number(it.episodes) || !it.editions?.length) loadVisibleCardFacts(card, it);
   card.querySelector('.fav-btn').addEventListener('click', async (e) => {
     e.stopPropagation();
-    await toggleFav(it);
-    const btn = card.querySelector('.fav-btn');
-    const nowFaved = state.watchlist.some((w) => w.key === favKey);
-    btn.classList.toggle('faved', nowFaved);
-    btn.textContent = nowFaved ? '♥' : '♡';
+    try { await toggleFav(it); }
+    catch { toast('Modifica dei preferiti non riuscita'); }
   });
   cardAction(card, it.title, () => openDetail(it));
   return card;
 }
 
-function episodeCard(it) {
+function episodeCard(it, playOnOpen = true) {
   const card = document.createElement('div');
   card.className = 'card';
-  const progKey = progressKeyFor(it) + ':' + it.episodeNumber;
-  const prog = state.progress[progKey];
-  const pct = prog?.completed ? 100 : prog && prog.duration ? Math.min(100, (prog.position / prog.duration) * 100) : 0;
+  card.dataset.progressKey = progressKeyFor(it) + ':' + it.episodeNumber;
   card.innerHTML = `
     <div class="poster-wrap">
-      ${it.poster ? `<img class="poster" src="${esc(it.poster)}" alt="" loading="lazy">` : '<div class="noimg">📺</div>'}
+      ${cardPoster(it.poster)}
       <div class="ep-overlay">
         <div class="card-badges"><span class="badge ${it.source}">${sourceName(it.source).toUpperCase()}</span><span class="edition-badges">${editionBadges(it)}</span></div>
-        ${pct > 2 ? `<span class="badge ep">${Math.round(pct)}%</span>` : ''}
+        <span class="badge ep hidden"></span>
       </div>
-      ${pct > 2 ? `<div class="prog" style="position:absolute;left:0;bottom:0;height:3px;background:var(--grad);width:${pct}%"></div>` : ''}
+      <div class="episode-progress" aria-hidden="true"></div>
     </div>
     ${cardCaption(it.title, 'Episodio ' + (it.episodeNumber ?? '—'), it.runtime ? Math.round(it.runtime / 60) + ' min' : '')}`;
+  updateEpisodeProgress(card);
   if (it.source === 'saturn' && !it.editions?.length && it.animeSlug) loadVisibleCardFacts(card, it);
-  cardAction(card, it.title + ' · Episodio ' + it.episodeNumber, () => {
-    if (it.source === 'unity') {
-      openDetail({ source: 'unity', id: it.animeId, slug: it.animeSlug, title: it.title, poster: it.poster, preferredEdition: it.editions?.[0] });
-    } else {
-      openDetail({ source: 'saturn', slug: it.animeSlug, title: it.title, poster: it.poster });
-    }
+  const label = [it.title, 'Episodio ' + it.episodeNumber, ...(it.editions || []).map(key => editionLabels[key])].filter(Boolean).join(' · ');
+  cardAction(card, label, () => {
+    openDetail({ source: it.source, id: it.animeId, slug: it.animeSlug, title: it.title,
+      poster: it.poster, editions: it.editions, preferredEdition: it.editions?.[0] }, playOnOpen ? it.episodeNumber : null);
   });
   return card;
 }
@@ -197,12 +199,27 @@ function progressKeyFor(it) {
   return it.source === 'unity' ? 'unity:' + it.animeId : 'saturn:' + it.animeSlug;
 }
 
-function renderRow(containerId, items, isEpisode) {
+function renderRow(containerId, items, isEpisode, playOnOpen = true) {
   const el = $('#' + containerId);
   el.innerHTML = '';
   for (const it of items) {
-    el.appendChild(isEpisode ? episodeCard(it) : animeCard(it));
+    el.appendChild(isEpisode ? episodeCard(it, playOnOpen) : animeCard(it));
   }
+}
+
+function catalogMessage(container, message, retry) {
+  const status = document.createElement('div');
+  status.className = 'muted';
+  status.setAttribute('role', 'status');
+  status.textContent = message;
+  if (retry) {
+    const button = document.createElement('button');
+    button.className = 'btn ghost';
+    button.textContent = 'Riprova';
+    button.onclick = retry;
+    status.append(document.createElement('br'), button);
+  }
+  container.replaceChildren(status);
 }
 
 // ---------------------------------------------------------------------------
@@ -238,12 +255,19 @@ async function toggleFav(it) {
     toast('Aggiunto ai preferiti');
   }
   if (state.view === 'watchlist') renderWatchlist();
+  const faved = state.watchlist.some(w => w.key === key);
+  for (const button of $$('[data-fav-key]')) {
+    if (button.dataset.favKey !== key) continue;
+    button.classList.toggle('faved', faved);
+    button.setAttribute('aria-pressed', faved);
+    button.textContent = faved ? '♥' : '♡';
+  }
 }
 
 function renderWatchlist() {
   const grid = $('#watchlist-grid');
   grid.innerHTML = '';
-  $('#watchlist-count').textContent = state.watchlist.length + ' titoli';
+  $('#watchlist-count').textContent = state.watchlist.length + (state.watchlist.length === 1 ? ' titolo' : ' titoli');
   $('#watchlist-empty').classList.toggle('hidden', state.watchlist.length > 0);
   for (const w of state.watchlist) {
     const it = {
@@ -301,48 +325,60 @@ async function loadHome() {
   $('.hero-actions').classList.add('hidden');
   showView('home');
   $('#hero-title').textContent = 'Caricamento…';
+  $('#hero-meta').textContent = '';
+  $('.hero-bg').style.backgroundImage = 'none';
+  $('#top-row').replaceChildren();
+  $('#calendar-section').classList.add('hidden');
   $('#latest-row').innerHTML = '<div class="muted">Caricamento…</div>';
   try {
     const d = await api('/api/home?source=' + state.source);
     if (request !== homeRequest) return;
-    state.home = d;
-    showErrors(d.errors);
     renderHome(d);
   } catch (e) {
     if (request !== homeRequest) return;
-    renderHome({ source: state.source });
-    showErrors([e.message]);
+    renderHome({ source: state.source, unavailable: true });
   }
 }
 
 function renderHome(d) {
-  // hero: primo episodio recente con poster grande
   const first = (d.latestEpisodes || []).find((x) => x.poster) || d.latestEpisodes && d.latestEpisodes[0];
-  if (first) {
-    $('#hero').style.backgroundImage = '';
-    $('.hero-bg').style.backgroundImage = first.poster ? `url('${first.poster}')` : 'none';
-    $('#hero-title').textContent = first.title || '—';
-    $('#hero-meta').textContent = `Episodio ${first.episodeNumber}${first.runtime ? ' · ' + Math.round(first.runtime / 60) + ' min' : ''}`;
-    const item = { source: d.source, id: first.animeId, slug: first.animeSlug, title: first.title, poster: first.poster, preferredEdition: first.editions?.[0] };
-    $('#hero-play').disabled = first.episodeNumber == null;
-    $('#hero-play').onclick = () => openDetail(item, first.episodeNumber);
+  const featured = first || d.topAnime?.[0];
+  if (featured) {
+    const images = [...new Set([featured.banner, featured.poster].filter(Boolean))];
+    $('.hero-bg').style.backgroundImage = images.map(url => 'url(' + JSON.stringify(url) + ')').join(', ') || 'none';
+    $('#hero-title').textContent = featured.title || '—';
+    $('#hero-meta').textContent = first
+      ? ['Episodio ' + first.episodeNumber, ...(first.editions || []).map(key => editionLabels[key]),
+        first.runtime ? Math.round(first.runtime / 60) + ' min' : ''].filter(Boolean).join(' · ')
+      : [seriesCounts(featured), featured.year].filter(Boolean).join(' · ');
+    const item = first ? { source: d.source, id: first.animeId, slug: first.animeSlug, title: first.title,
+      poster: first.poster, preferredEdition: first.editions?.[0] } : featured;
+    $('#hero-play').classList.toggle('hidden', !first);
+    $('#hero-play').onclick = () => openDetail(item, first?.episodeNumber);
     $('#hero-info').onclick = () => openDetail(item);
   } else {
     $('#hero-title').textContent = 'Catalogo non disponibile';
     $('#hero-meta').textContent = 'Riprova tra poco o cambia fonte.';
     $('.hero-bg').style.backgroundImage = 'none';
   }
-  $('.hero-actions').classList.toggle('hidden', !first);
+  $('.hero-actions').classList.toggle('hidden', !featured);
   $('#hero-kicker').textContent = sourceName(d.source);
 
   renderRow('latest-row', d.latestEpisodes || [], true);
+  const failed = section => d.unavailable || d.errors?.some(message => message.startsWith(d.source + '-' + section + ':'));
+  if (!d.latestEpisodes?.length) {
+    catalogMessage($('#latest-row'), failed('latest') ? 'Ultime uscite non raggiungibili.' : 'Nessuna uscita disponibile.', failed('latest') && loadHome);
+  }
   renderRow('top-row', d.topAnime || [], false);
+  if (!d.topAnime?.length) {
+    catalogMessage($('#top-row'), failed('top') ? 'Classifica non raggiungibile.' : 'Nessun titolo in classifica.', failed('top') && loadHome);
+  }
 
   const calSec = $('#calendar-section');
-  const cal = d.calendar || [];
+  const cal = (d.calendar || []).filter(item => /\boggi\b/i.test(item.day));
   if (d.source === 'unity' && cal.length) {
     calSec.classList.remove('hidden');
-    renderRow('calendar-row', cal.slice(0, 24).map((c) => ({
+    renderRow('calendar-row', cal.map((c) => ({
       source: 'unity',
       animeId: c.animeId,
       animeSlug: c.animeSlug,
@@ -352,14 +388,76 @@ function renderHome(d) {
       poster: c.poster,
       pubDate: null,
       runtime: null,
-    })), true);
+    })), true, false);
+  } else if (d.source === 'unity' && failed('cal') && featured) {
+    calSec.classList.remove('hidden');
+    catalogMessage($('#calendar-row'), 'Calendario non raggiungibile.', loadHome);
   } else {
     calSec.classList.add('hidden');
   }
 
-  // per saturn: sezione newest
-  if (d.source === 'saturn') {
-    renderRow('top-row', d.topAnime || [], false);
+}
+
+let releasesFeed;
+
+async function loadReleases(reset = true) {
+  const grid = $('#releases-grid');
+  const more = $('#releases-more');
+  const status = $('#releases-status');
+  const refresh = $('#releases-refresh');
+  const keepCards = reset && releasesFeed?.source === state.source && grid.childElementCount > 0;
+  if (reset) {
+    const entering = state.view !== 'releases';
+    if (!keepCards) {
+      releasesFeed = { source: state.source, nextPage: 1, seen: new Set(), loading: false };
+      grid.replaceChildren();
+    }
+    showView('releases');
+    if (entering) $('#releases-title').focus();
+    $('#releases-source').textContent = sourceName(state.source);
+  }
+  const feed = releasesFeed;
+  if (feed.loading || (!reset && feed.nextPage == null)) return;
+  feed.loading = true;
+  grid.setAttribute('aria-busy', 'true');
+  refresh.disabled = true;
+  more.disabled = true;
+  more.classList.toggle('hidden', reset || feed.nextPage === 1);
+  status.textContent = 'Caricamento delle uscite…';
+  try {
+    const data = await api('/api/releases?source=' + feed.source + '&page=' + (reset ? 1 : feed.nextPage));
+    if (feed !== releasesFeed) return;
+    if (keepCards) {
+      feed.seen.clear();
+      grid.replaceChildren();
+    }
+    const previousCount = grid.childElementCount;
+    for (const item of data.results) {
+      const key = JSON.stringify([item.animeId ?? item.animeSlug, item.episodeId ?? item.episodeNumber, item.language ?? item.editions]);
+      if (feed.seen.has(key)) continue;
+      feed.seen.add(key);
+      grid.appendChild(episodeCard(item));
+    }
+    feed.nextPage = data.nextPage;
+    status.textContent = feed.seen.size ? '' : 'Nessuna uscita disponibile.';
+    more.textContent = 'Carica altre uscite';
+    more.classList.toggle('hidden', feed.nextPage == null);
+    if (!reset && state.view === 'releases' && [document.body, more].includes(document.activeElement)) {
+      grid.children[previousCount]?.querySelector('.card-open').focus();
+    }
+  } catch {
+    if (feed !== releasesFeed) return;
+    status.textContent = keepCards ? 'Aggiornamento non riuscito. Sono visibili le uscite già caricate.'
+      : 'Impossibile caricare le uscite da ' + sourceName(feed.source) + '.';
+    more.textContent = keepCards ? 'Carica altre uscite' : 'Riprova';
+    more.classList.toggle('hidden', keepCards && feed.nextPage == null);
+  } finally {
+    if (feed === releasesFeed) {
+      feed.loading = false;
+      grid.setAttribute('aria-busy', 'false');
+      refresh.disabled = false;
+      more.disabled = false;
+    }
   }
 }
 
@@ -367,11 +465,15 @@ function renderHome(d) {
 // top / movies
 // ---------------------------------------------------------------------------
 
+let topRequest = 0;
 async function loadTop() {
+  const request = ++topRequest;
+  const source = state.source;
   showView('top');
   $('#top-grid').innerHTML = '<div class="muted">Caricamento…</div>';
   try {
     const d = await api('/api/top?source=' + state.source);
+    if (state.source !== source || request !== topRequest) return;
     const grid = $('#top-grid');
     grid.innerHTML = '';
     (d.results || []).forEach((it, i) => {
@@ -382,8 +484,10 @@ async function loadTop() {
       card.appendChild(rank);
       grid.appendChild(card);
     });
+    if (!d.results?.length) catalogMessage(grid, 'Nessun titolo in classifica.');
   } catch (e) {
-    $('#top-grid').innerHTML = '<div class="muted">Errore: ' + esc(e.message) + '</div>';
+    if (state.source !== source || request !== topRequest) return;
+    catalogMessage($('#top-grid'), 'Classifica di ' + sourceName(source) + ' non raggiungibile.', loadTop);
   }
 }
 
@@ -392,7 +496,16 @@ async function loadTop() {
 // ---------------------------------------------------------------------------
 
 let gqTimer = null;
+let suggestionRequest = 0;
 let searchRequest = 0;
+let searchQuery = '';
+
+function searchAvailability(errors) {
+  const unavailable = ['unity', 'saturn'].filter(source => errors?.some(error => error.startsWith(source + ':')));
+  if (unavailable.length === 2) return 'Entrambe le fonti sono temporaneamente irraggiungibili.';
+  if (unavailable.length === 1) return sourceName(unavailable[0]) + ' è temporaneamente irraggiungibile.';
+  return '';
+}
 
 function initGlobalSearch() {
   const input = $('#gq');
@@ -401,15 +514,17 @@ function initGlobalSearch() {
   const open = () => {
     if ($('#source-dialog').open) $('#source-dialog').close();
     if (!dialog.open) {
-      input.value = '';
+      input.value = state.view === 'search' ? searchQuery : '';
       box.replaceChildren();
       box.classList.add('hidden');
       dialog.showModal();
     }
     input.focus();
+    input.select();
   };
   $('#search-open').onclick = open;
   $('#search-close').onclick = () => dialog.close();
+  $('#search-retry').onclick = () => doSearch(searchQuery);
   document.addEventListener('keydown', event => {
     if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f') {
       event.preventDefault();
@@ -440,13 +555,11 @@ function initGlobalSearch() {
   };
   input.addEventListener('input', () => {
     clearTimeout(gqTimer);
-    searchRequest++;
+    suggestionRequest++;
     const q = input.value.trim();
-    if (q.length < 2) {
-      box.classList.add('hidden');
-      box.innerHTML = '';
-      return;
-    }
+    box.classList.add('hidden');
+    box.replaceChildren();
+    if (q.length < 2) return;
     gqTimer = setTimeout(() => liveSearch(q), 180);
   });
 
@@ -454,17 +567,21 @@ function initGlobalSearch() {
 
 async function liveSearch(q) {
   if (!$('#search-dialog').open || $('#gq').value.trim() !== q) return;
-  const request = ++searchRequest;
+  const request = ++suggestionRequest;
   const box = $('#gq-results');
   box.classList.remove('hidden');
   box.innerHTML = '<div class="gq-item muted">Ricerca…</div>';
   try {
     const d = await api('/api/search?q=' + encodeURIComponent(q));
-    if (request !== searchRequest || !$('#search-dialog').open || $('#gq').value.trim() !== q) return;
+    if (request !== suggestionRequest || !$('#search-dialog').open || $('#gq').value.trim() !== q) return;
     const items = (d.results || []).slice(0, 8);
     box.innerHTML = '';
     if (!items.length) {
-      box.innerHTML = '<div class="gq-item muted">Nessun risultato</div>';
+      const notice = document.createElement('div');
+      notice.className = 'gq-item muted';
+      notice.setAttribute('role', 'status');
+      notice.textContent = searchAvailability(d.errors) || 'Nessun risultato';
+      box.appendChild(notice);
       return;
     }
     for (const it of items) {
@@ -475,7 +592,7 @@ async function liveSearch(q) {
         <div class="gq-meta">
           <div class="gq-title">${esc(it.title)}</div>
           <span class="edition-badges">${editionBadges(it)}</span>
-          <div class="gq-sub">${it.year ? esc(it.year) : ''} · ${sourceName(it.source).toUpperCase()}</div>
+          <div class="gq-sub">${it.year ? esc(it.year) + ' · ' : ''}${sourceName(it.source).toUpperCase()}</div>
         </div>`;
       el.addEventListener('click', () => {
         $('#search-dialog').close();
@@ -485,29 +602,38 @@ async function liveSearch(q) {
       if (!it.editions?.length) loadVisibleCardFacts(el, it);
     }
   } catch (e) {
-    if (request === searchRequest && $('#search-dialog').open && $('#gq').value.trim() === q) box.innerHTML = '<div class="gq-item muted">Ricerca non disponibile</div>';
+    if (request === suggestionRequest && $('#search-dialog').open && $('#gq').value.trim() === q) box.innerHTML = '<div class="gq-item muted" role="status">Ricerca non disponibile</div>';
   }
 }
 
 async function doSearch(q) {
   clearTimeout(gqTimer);
   const request = ++searchRequest;
+  searchQuery = q;
   $('#gq-results').classList.add('hidden');
   showView('search');
-  $('#results-grid').innerHTML = '<div class="muted">Ricerca…</div>';
+  const heading = $('#search-heading');
+  heading.textContent = 'Risultati per “' + q + '”';
+  heading.focus({ preventScroll: true });
+  const status = $('#search-status');
+  const retry = $('#search-retry');
+  const grid = $('#results-grid');
+  grid.replaceChildren();
+  status.textContent = 'Ricerca in corso…';
+  retry.classList.add('hidden');
   try {
     const d = await api('/api/search?q=' + encodeURIComponent(q));
     if (request !== searchRequest) return;
-    showErrors(d.errors);
-    const grid = $('#results-grid');
-    grid.innerHTML = '';
-    if (!(d.results || []).length) {
-      grid.innerHTML = '<div class="muted">Nessun risultato.</div>';
-      return;
-    }
-    for (const it of d.results) grid.appendChild(animeCard(it));
-  } catch (e) {
-    $('#results-grid').innerHTML = '<div class="muted">Errore: ' + esc(e.message) + '</div>';
+    const items = d.results || [];
+    const notice = searchAvailability(d.errors);
+    const count = items.length ? items.length + (items.length === 1 ? ' risultato.' : ' risultati.') : '';
+    status.textContent = [count, notice].filter(Boolean).join(' ') || 'Nessun risultato.';
+    retry.classList.toggle('hidden', !notice);
+    for (const it of items) grid.appendChild(animeCard(it));
+  } catch {
+    if (request !== searchRequest) return;
+    status.textContent = 'Impossibile caricare i risultati.';
+    retry.classList.remove('hidden');
   }
 }
 
@@ -516,13 +642,26 @@ async function doSearch(q) {
 // ---------------------------------------------------------------------------
 
 async function openDetail(item, episodeNumber) {
-  const previous = ['detail', 'player'].includes(state.view) ? state.detail.origin : state.view;
   const trigger = document.activeElement;
-  const detail = { source: item.source, item, origin: previous, trigger };
+  const nested = state.view === 'detail' || state.view === 'player';
+  const card = trigger.closest('.card');
+  const container = card?.parentElement;
+  const back = nested && !state.detail.episodes ? state.detail.back : {
+    view: nested ? 'detail' : state.view,
+    detail: nested ? state.detail : null,
+    trigger, container,
+    cardKey: card?.querySelector('[data-fav-key]')?.dataset.favKey,
+    cardIndex: card ? [...container.children].indexOf(card) : -1,
+    scrollLeft: container?.scrollLeft || 0,
+    scrollY: window.scrollY,
+  };
+  const detail = { source: item.source, item, back };
   state.detail = detail;
   showView('detail');
+  $('#btn-back').focus({ preventScroll: true });
   $('#detail-hero').innerHTML = '<div class="muted" style="padding:40px">Caricamento…</div>';
   $('#ep-grid').innerHTML = '';
+  $('#ep-count').textContent = '';
   $('#related-section').classList.add('hidden');
 
   try {
@@ -534,9 +673,7 @@ async function openDetail(item, episodeNumber) {
       const list = eps.episodes || [];
       // per la detail page usa il video id del primo episodio (univoco)
       const firstVideoId = list[0] && list[0].videos && list[0].videos[0] && list[0].videos[0].id;
-      const [det] = await Promise.all([
-        api(`/api/unity/details/${item.id}/${encodeURIComponent(item.slug)}/${firstVideoId || 1}`).catch(() => null),
-      ]);
+      const det = firstVideoId ? await api(`/api/unity/details/${item.id}/${encodeURIComponent(item.slug)}/${firstVideoId}`).catch(() => null) : null;
       episodes = list.map((e) => ({ number: e.number, id: e.id, videos: e.videos }));
       if (det && det.anime) {
         meta = {
@@ -587,10 +724,10 @@ async function openDetail(item, episodeNumber) {
       if (match) return playEpisode(match);
       toast('Questo episodio non è ancora disponibile');
     }
-    $('#detail-play:enabled, #detail-fav').focus({ preventScroll: true });
+    if (document.activeElement === $('#btn-back')) $('#detail-play:enabled, #detail-fav').focus({ preventScroll: true });
   } catch (e) {
     if (state.detail !== detail || state.view !== 'detail') return;
-    $('#detail-hero').innerHTML = '<div class="muted" style="padding:40px">Errore: ' + esc(e.message) + '</div>';
+    catalogMessage($('#detail-hero'), 'Impossibile caricare gli episodi da ' + sourceName(item.source) + '.', () => openDetail(item, episodeNumber));
   }
 }
 
@@ -650,11 +787,16 @@ function renderDetail() {
     for (const option of picker.elements) option.checked = option.value === item.preferredEdition;
     picker.onchange = event => { item.preferredEdition = event.target.value; };
   }
-  $('#detail-fav').addEventListener('click', async () => {
-    await toggleFav({ source, id: item.id, slug: item.slug, title, poster, editions: item.editions, year: meta && meta.year });
-    const f = state.watchlist.some((w) => w.key === key);
-    $('#detail-fav').setAttribute('aria-pressed', f);
-    $('#detail-fav').textContent = f ? '♥ Nei preferiti' : '♡ Preferiti';
+  $('#detail-fav').addEventListener('click', async event => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      await toggleFav({ source, id: item.id, slug: item.slug, title, poster, editions: item.editions, year: meta && meta.year });
+      const f = state.watchlist.some((w) => w.key === key);
+      button.setAttribute('aria-pressed', f);
+      button.textContent = f ? '♥ Nei preferiti' : '♡ Preferiti';
+    } catch { toast('Modifica dei preferiti non riuscita'); }
+    finally { button.disabled = false; }
   });
 
   // episodi
@@ -745,6 +887,9 @@ function playerError(message) {
   $('#overlay-text').textContent = message;
   $('.spinner').classList.add('hidden');
   $('#player-retry').classList.remove('hidden');
+  const frameHadFocus = $('#player-frame').contains(document.activeElement);
+  $('.player-dock').inert = true;
+  if (frameHadFocus) $('#player-retry').focus({ preventScroll: true });
 }
 
 async function unityPlaylist(item, ep, version, signal) {
@@ -818,6 +963,7 @@ async function playEpisode(ep, handoff = null) {
   $('#edition-status').textContent = '';
   $('#overlay-text').textContent = handoff ? 'Cambio lingua…' : 'Risoluzione stream…';
   $('#player-overlay').classList.remove('hidden');
+  $('.player-dock').inert = true;
   $('#skip-intro').classList.add('hidden');
   $('#nav-next').classList.add('hidden');
   $('#p-anime-title').textContent = item.title;
@@ -832,6 +978,7 @@ async function playEpisode(ep, handoff = null) {
   $('#p-time').textContent = '0:00 / 0:00';
   $('#p-seek-progress').style.width = $('#p-seek-buffered').style.width = '0%';
   $('#p-seek').setAttribute('aria-valuenow', '0');
+  $('#p-seek').setAttribute('aria-valuetext', '0:00');
   video.focus({ preventScroll: true });
   const request = { signal: p.events.signal };
   p.startupTimer = setTimeout(() => playerError('Il video tarda a rispondere. Puoi attendere o riprovare.'), 30000);
@@ -906,7 +1053,9 @@ function setupMedia(playlist, video, p) {
       if (handoff && !handoff.restored) p.item.preferredEdition = p.version.language === 'ita' ? 'dub' : 'sub';
       if (handoff?.restored) $('#edition-status').textContent = 'Versione precedente ripristinata.';
       updatePlayerEditions(p);
+      if (document.activeElement === $('#player-retry')) video.focus({ preventScroll: true });
       $('#player-overlay').classList.add('hidden');
+      $('.player-dock').inert = false;
       if (!handoff?.paused) video.play().catch(() => resetPlayerUI());
       p.timer = setInterval(() => saveProgress(p), 5000);
       onTimeUpdate();
@@ -980,6 +1129,8 @@ function onTimeUpdate() {
 function setPlayIcon(playing) {
   const icon = $('#p-play-icon');
   if (icon) icon.setAttribute('d', playing ? 'M6 5h4v14H6zM14 5h4v14h-4z' : 'M8 5v14l11-7z');
+  $('#p-play').title = playing ? 'Pausa (spazio)' : 'Riproduci (spazio)';
+  $('#p-play').setAttribute('aria-label', playing ? 'Pausa' : 'Riproduci');
 }
 
 function flashCenter(symbol) {
@@ -1032,15 +1183,24 @@ function togglePlay() {
 
 function toggleMute() {
   const video = $('#player');
-  if (!video) return;
-  video.muted = !video.muted;
+  if (video.muted || video.volume === 0) {
+    if (video.volume === 0) video.volume = lastAudibleVolume;
+    video.muted = false;
+  } else {
+    video.muted = true;
+  }
   updateVolIcon();
 }
 
+let lastAudibleVolume = 1;
 function updateVolIcon() {
   const video = $('#player');
   if (!video) return;
   const off = video.muted || video.volume === 0;
+  if (video.volume > 0) lastAudibleVolume = video.volume;
+  $('#p-volume').value = off ? 0 : Math.round(video.volume * 100);
+  $('#p-mute').title = off ? 'Attiva audio (M)' : 'Disattiva audio (M)';
+  $('#p-mute').setAttribute('aria-label', off ? 'Attiva audio' : 'Disattiva audio');
   $('#p-vol-on').classList.toggle('hidden', off);
   $('#p-vol-off').classList.toggle('hidden', !off);
 }
@@ -1055,7 +1215,6 @@ function toggleFullscreen() {
   }
 }
 
-let seekDragging = false;
 function initPlayerControls() {
   const video = $('#player');
   const seek = $('#p-seek');
@@ -1077,8 +1236,13 @@ function initPlayerControls() {
     if (event.detail) video.focus({ preventScroll: true });
   });
   $('#p-mute').addEventListener('click', toggleMute);
-  $('#p-fullscreen').addEventListener('click', toggleFullscreen);
+  const fullscreen = $('#p-fullscreen');
+  fullscreen.hidden = !document.fullscreenEnabled;
+  fullscreen.addEventListener('click', toggleFullscreen);
   document.addEventListener('fullscreenchange', () => {
+    const label = document.fullscreenElement ? 'Esci da schermo intero' : 'Schermo intero';
+    fullscreen.title = label + ' (F)';
+    fullscreen.setAttribute('aria-label', label);
     if (state.player) video.focus({ preventScroll: true });
   });
 
@@ -1087,6 +1251,7 @@ function initPlayerControls() {
     if (video.volume > 0) video.muted = false;
     updateVolIcon();
   });
+  video.addEventListener('volumechange', updateVolIcon);
 
   // seek: click + drag
   const seekTo = (clientX) => {
@@ -1098,25 +1263,43 @@ function initPlayerControls() {
     }
   };
   seek.addEventListener('pointerdown', (e) => {
-    seekDragging = true;
+    if (!e.isPrimary || e.button !== 0) return;
     seek.setPointerCapture(e.pointerId);
     seekTo(e.clientX);
   });
-  seek.addEventListener('pointermove', (e) => { if (seekDragging) seekTo(e.clientX); });
-  seek.addEventListener('pointerup', () => { seekDragging = false; });
+  seek.addEventListener('pointermove', (e) => { if (seek.hasPointerCapture(e.pointerId)) seekTo(e.clientX); });
+  seek.addEventListener('keydown', e => {
+    if (!Number.isFinite(video.duration) || (e.key !== 'Home' && e.key !== 'End')) return;
+    e.preventDefault();
+    video.currentTime = e.key === 'Home' ? 0 : video.duration;
+    updateSeekUI();
+  });
 
   // click sul video: play/pausa + mostra UI
-  video.addEventListener('click', () => { togglePlay(); bumpPlayerUI(); });
+  let revealOnTap = false;
+  video.addEventListener('pointerdown', event => {
+    revealOnTap = event.pointerType === 'touch' && $('.player-dock').classList.contains('hidden-ui');
+  });
+  video.addEventListener('pointercancel', () => { revealOnTap = false; });
+  video.addEventListener('click', () => {
+    if (!revealOnTap) togglePlay();
+    revealOnTap = false;
+    bumpPlayerUI();
+  });
 
   // mostri UI al movimento del mouse sopra il player
-  $('#player-frame').addEventListener('pointermove', bumpPlayerUI);
+  $('#player-frame').addEventListener('pointermove', e => {
+    if (e.pointerType !== 'touch') bumpPlayerUI();
+  });
   $('#player-frame').addEventListener('focusin', bumpPlayerUI);
   $('#player-frame').addEventListener('focusout', () => { if (state.player) bumpPlayerUI(); });
 
   // tastiera
   document.addEventListener('keydown', (e) => {
     if (e.defaultPrevented || state.view !== 'player' || document.querySelector('dialog[open]') || e.ctrlKey || e.metaKey) return;
-    if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA') return;
+    if (e.altKey || e.target.matches('input, select, textarea')) return;
+    if (e.key === 'Tab' && e.target === video) bumpPlayerUI();
+    if (e.repeat || $('.player-dock').inert) return;
     if (e.key === ' ' && e.target.closest('button, summary')) return;
     if (e.key.startsWith('Arrow') && e.target.closest('button, summary')) return;
     if (e.key === ' ' || e.key === 'k') { e.preventDefault(); togglePlay(); }
@@ -1161,8 +1344,8 @@ function initDirectionalNavigation() {
         return;
       }
       if (document.fullscreenElement || active.matches('input[type=search], select')) return;
-      const back = state.view === 'player' ? $('#btn-player-back') : state.view === 'detail' ? $('#btn-back') : null;
-      if (back) { event.preventDefault(); back.click(); }
+      const back = { player: '#btn-player-back', detail: '#btn-back', releases: '#releases-back' }[state.view];
+      if (back) { event.preventDefault(); $(back).click(); }
       return;
     }
     const direction = directions[event.key];
@@ -1208,7 +1391,9 @@ function initDirectionalNavigation() {
 function setSource(src) {
   state.source = src;
   localStorage.setItem('animaflow:source', src);
-  loadHome();
+  if (state.view === 'releases') loadReleases();
+  else if (state.view === 'top') loadTop();
+  else loadHome();
 }
 
 function initSourceDialog() {
@@ -1340,6 +1525,13 @@ function initSourceDialog() {
 }
 
 function init() {
+  $('#main').addEventListener('error', event => {
+    if (!event.target.matches?.('img.poster')) return;
+    const placeholder = document.createElement('div');
+    placeholder.className = 'noimg';
+    placeholder.setAttribute('aria-hidden', 'true');
+    event.target.replaceWith(placeholder);
+  }, true);
   const overlay = navigator.windowControlsOverlay;
   if (overlay) {
     const syncTitlebar = () => document.documentElement.classList.toggle('desktop-shell', overlay.visible);
@@ -1360,6 +1552,10 @@ function init() {
   });
 
   initSourceDialog();
+  $('#releases-open').onclick = () => loadReleases();
+  $('#releases-refresh').onclick = () => loadReleases();
+  $('#releases-more').onclick = () => loadReleases(false);
+  $('#releases-back').onclick = () => { loadHome(); $('#releases-open').focus(); };
   $('#player-retry').onclick = () => state.player && playEpisode(state.player.ep, state.player.handoff);
   window.addEventListener('pagehide', () => saveProgress(state.player));
   document.addEventListener('visibilitychange', () => {
@@ -1369,11 +1565,14 @@ function init() {
   const autoNext = $('#auto-next');
   autoNext.checked = localStorage.getItem('animine:auto-next') !== 'off';
   autoNext.onchange = () => localStorage.setItem('animine:auto-next', autoNext.checked ? 'on' : 'off');
-  $('#p-speed').value = localStorage.getItem('animine:speed') || '1';
-  if (!$('#p-speed').value) $('#p-speed').value = '1';
-  $('#p-speed').onchange = e => {
-    $('#player').playbackRate = Number(e.target.value);
-    localStorage.setItem('animine:speed', e.target.value);
+  const speed = $('#p-speed');
+  speed.value = localStorage.getItem('animine:speed') || '1';
+  if (!speed.value) speed.value = '1';
+  $('#p-speed-value').textContent = speed.selectedOptions[0].textContent;
+  speed.onchange = () => {
+    $('#player').playbackRate = Number(speed.value);
+    $('#p-speed-value').textContent = speed.selectedOptions[0].textContent;
+    localStorage.setItem('animine:speed', speed.value);
   };
 
   // search
@@ -1385,11 +1584,21 @@ function init() {
   // back
   $('#btn-back').addEventListener('click', () => {
     if (state.view !== 'detail') return;
-    const { origin, trigger } = state.detail;
-    showView(origin || 'home');
-    const target = trigger?.isConnected && trigger !== document.body && trigger.getClientRects().length
-      ? trigger : origin === 'search' ? $('#search-open') : $('.nav-item.active');
-    target?.focus();
+    const back = state.detail.back;
+    state.detail = back.detail;
+    showView(back.view);
+    if (back.detail) renderDetail();
+    if (back.view === 'watchlist') renderWatchlist();
+    let target = back.trigger;
+    if (!target.isConnected || target === document.body || !target.getClientRects().length) {
+      const cards = back.container?.children;
+      const matching = back.cardKey && cards && [...cards].find(card => card.querySelector('[data-fav-key]')?.dataset.favKey === back.cardKey);
+      const card = matching || cards?.[Math.min(back.cardIndex, cards.length - 1)];
+      target = card?.querySelector('.card-open') || (back.detail ? $('#btn-back') : back.view === 'search' ? $('#search-heading') : $('.nav-item.active'));
+    }
+    if (back.container) back.container.scrollLeft = back.scrollLeft;
+    window.scrollTo(0, back.scrollY);
+    target?.focus({ preventScroll: true });
   });
   $('#btn-player-back').addEventListener('click', () => {
     const number = state.player?.ep.number;
@@ -1398,7 +1607,11 @@ function init() {
     $$('.ep-cell').find(cell => cell.dataset.episode === String(number))?.focus();
   });
 
-  Promise.all([loadWatchlist(), loadProgress()]).catch(() => toast('Dati locali non disponibili')).then(loadHome);
+  Promise.allSettled([loadWatchlist(), loadProgress()]).then(results => {
+    if (results.some(result => result.status === 'rejected')) toast('Dati locali non disponibili');
+    if (state.view === 'home' && homeRequest === 0) loadHome();
+    else if (state.view === 'watchlist') renderWatchlist();
+  });
 }
 
 init();

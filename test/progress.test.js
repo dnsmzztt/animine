@@ -36,3 +36,9 @@ test('un salvataggio in ritardo non sovrascrive il completamento né la puntata 
   store.setProgress('saturn:serie', 1, 4, 120, false, 14);
   assert.equal(store.getProgress()['saturn:serie:1'].completed, false);
 });
+
+test('un salvataggio preserva la libreria se il file esistente è illeggibile', () => {
+  fs.writeFileSync(file, '{');
+  assert.throws(() => store.setProgress('unity:1', 1, 5, 120), SyntaxError);
+  assert.equal(fs.readFileSync(file, 'utf8'), '{');
+});

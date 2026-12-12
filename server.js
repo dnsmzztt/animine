@@ -31,18 +31,21 @@ function sendJson(res, code, obj) {
 }
 
 async function readBody(req) {
-  return new Promise((resolve, reject) => {
-    let data = '';
-    req.on('data', (c) => (data += c));
-    req.on('end', () => resolve(data));
-    req.on('error', reject);
-  });
+  let data = '';
+  req.setEncoding('utf8');
+  for await (const chunk of req) data += chunk;
+  try {
+    const body = JSON.parse(data);
+    if (body && typeof body === 'object' && !Array.isArray(body)) return body;
+  } catch { /* Il client riceve lo stesso errore per tutti i corpi non validi. */ }
+  throw Object.assign(new Error('Corpo JSON non valido'), { statusCode: 400 });
 }
 
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, `http://${req.headers.host}`);
+  let url;
+  try { url = new URL(req.url, `http://${req.headers.host}`); }
+  catch { return sendJson(res, 400, { error: 'Indirizzo non valido' }); }
   const route = url.pathname;
-
   try {
     // ---------------- API ----------------
     if (route === '/api/domains' && req.method === 'GET') return sendJson(res, 200, sources.domains.state);
@@ -50,7 +53,7 @@ const server = http.createServer(async (req, res) => {
       if (req.headers.origin !== url.origin || req.headers['content-type'] !== 'application/json') {
         return sendJson(res, 403, { error: 'Verifica disponibile da AniMine.' });
       }
-      const { source, candidate } = JSON.parse(await readBody(req));
+      const { source, candidate } = await readBody(req);
       try {
         const status = await sources.domains.check(source, { candidate, force: true });
         return sendJson(res, 200, status);
@@ -60,6 +63,16 @@ const server = http.createServer(async (req, res) => {
       const source = url.searchParams.get('source') === 'saturn' ? 'saturn' : 'unity';
       const data = await sources.home(source);
       return sendJson(res, 200, data);
+    }
+
+    if (route === '/api/releases' && req.method === 'GET') {
+      const source = url.searchParams.get('source') || 'unity';
+      const page = Number(url.searchParams.get('page') ?? 1);
+      if (!['unity', 'saturn'].includes(source) || !Number.isSafeInteger(page) || page < 1 ||
+          (source === 'saturn' && page !== 1)) {
+        return sendJson(res, 400, { error: 'Fonte o pagina non valida' });
+      }
+      return sendJson(res, 200, await sources.latestReleases(source, page));
     }
 
     if (route === '/api/search' && req.method === 'GET') {
@@ -149,7 +162,11 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (route === '/api/watchlist' && req.method === 'POST') {
-      const body = JSON.parse((await readBody(req)) || '{}');
+      const body = await readBody(req);
+      if (!['unity', 'saturn'].includes(body.source) || typeof body.title !== 'string' || !body.title.trim() ||
+          typeof body.slug !== 'string' || !body.slug.trim() || (body.source === 'unity' && !/^\d+$/.test(body.id))) {
+        return sendJson(res, 400, { error: 'Titolo non valido' });
+      }
       const list = store.addToWatchlist(body);
       return sendJson(res, 200, { items: list });
     }
@@ -166,7 +183,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (route === '/api/progress' && req.method === 'POST') {
-      const body = JSON.parse((await readBody(req)) || '{}');
+      const body = await readBody(req);
       const { animeKey, epNumber, position, duration, completed, updatedAt } = body;
       if (typeof animeKey !== 'string' || epNumber == null || !Number.isFinite(position) ||
           !Number.isFinite(duration) || position < 0 || duration < position ||
@@ -179,7 +196,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (route === '/api/progress/clear' && req.method === 'POST') {
-      const body = JSON.parse((await readBody(req)) || '{}');
+      const body = await readBody(req);
       const all = store.clearProgress(body.animeKey, body.epNumber);
       return sendJson(res, 200, { progress: all });
     }
@@ -201,7 +218,7 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('not found');
   } catch (err) {
-    sendJson(res, 500, { error: err.message });
+    sendJson(res, err.statusCode === 400 ? 400 : 500, { error: err.message });
   }
 });
 

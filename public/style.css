@@ -119,7 +119,6 @@ h1, h2, h3, .logo-text { font-family: 'Sora', system-ui, sans-serif; }
 
 .hidden { display: none !important; }
 .muted { color: var(--muted); }
-.small { font-size: 12.5px; }
 
 .view { animation: fadeIn .25s ease; }
 @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
@@ -209,9 +208,10 @@ h1, h2, h3, .logo-text { font-family: 'Sora', system-ui, sans-serif; }
 
 /* ---------------- sections & rows ---------------- */
 .section { margin-bottom: 46px; }
+.section-head .section-action { min-height: 44px; margin: 0 0 0 auto; padding-inline: 8px; }
 .section-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 12px;
   margin-bottom: 20px;
 }
@@ -272,13 +272,14 @@ h1, h2, h3, .logo-text { font-family: 'Sora', system-ui, sans-serif; }
 .card .noimg {
   width: 100%;
   aspect-ratio: 2/3;
-  background: var(--grad-soft);
+  background: url('/app-mark.png') center / 30% auto no-repeat, var(--grad-soft);
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 34px;
   color: rgba(255,255,255,.25);
 }
+.episode-progress { position: absolute; inset: auto auto 0 0; height: 3px; background: var(--grad); }
 .card .title {
   font-size: 13.5px;
   font-weight: 700;
@@ -306,10 +307,10 @@ h1, h2, h3, .logo-text { font-family: 'Sora', system-ui, sans-serif; }
   letter-spacing: .04em;
   text-transform: uppercase;
 }
-.badge.unity { background: linear-gradient(135deg, #7c3aed, #a855f7); color: #fff; }
+.badge.unity { background: #6634b4; color: #fff; }
 .badge.saturn { background: linear-gradient(135deg, #059669, #34d399); color: #04210f; }
-.badge.score { background: rgba(250,204,21,.15); color: #facc15; }
-.badge.ep { background: rgba(56,189,248,.15); color: var(--azure); }
+.badge.score { background: #352b16; color: #ffda60; white-space: nowrap; }
+.badge.ep { background: #102b3e; color: #8edfff; }
 
 .card .fav-btn {
   position: absolute;
@@ -351,6 +352,7 @@ h1, h2, h3, .logo-text { font-family: 'Sora', system-ui, sans-serif; }
 
 .card .rank-badge {
   position: absolute;
+  pointer-events: none;
   top: 8px;
   left: 8px;
   z-index: 3;
@@ -563,17 +565,21 @@ h1, h2, h3, .logo-text { font-family: 'Sora', system-ui, sans-serif; }
   bottom: 26px;
   left: 50%;
   transform: translateX(-50%);
-  background: var(--grad);
-  color: #fff;
+  background: #30263f;
+  color: #faf6ff;
+  border: 1px solid #736087;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  pointer-events: none;
   padding: 12px 24px;
   border-radius: 12px;
   font-size: 14px;
   font-weight: 700;
   box-shadow: 0 10px 30px rgba(124,58,237,.5);
   z-index: 100;
-  animation: fadeIn .2s;
+  animation: toastIn .2s;
 }
-#errors { position: fixed; bottom: 8px; right: 14px; color: #f87171; max-width: 50%; }
+@keyframes toastIn { from { opacity: 0; } to { opacity: 1; } }
 
 /* Catalogo */
 :root { color-scheme: dark; --muted: #abb3c6; }
@@ -602,7 +608,6 @@ button.gq-item:hover { background: var(--card-hover); }
 .p-top { z-index: 13; pointer-events: none; }
 .p-top-back { pointer-events: auto; }
 #p-seek { touch-action: none; }
-#p-seek::after { content: ''; position: absolute; inset: -8px 0; }
 #player:focus-visible { outline-offset: -4px; }
 body.watching #topbar { display: none; }
 body.watching #main { margin: auto; flex: none; }
@@ -788,7 +793,9 @@ body.watching #main { width: 100%; max-width: 1780px; margin: 0 auto; padding: c
 .speed-control { position: relative; }
 .speed-control:has(:focus-visible) { outline: 2px solid #cbb6ff; }
 #p-speed { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-.p-seek,.p-seek:hover { height: 4px; margin: 0 0 6px; }
+.p-seek,.p-seek:hover { height: 24px; margin: 0; background: transparent; }
+.p-seek::before, .p-seek-buffered, .p-seek-progress { position: absolute; top: calc(50% - 2px); bottom: auto; height: 4px; border-radius: 999px; }
+.p-seek::before { content: ''; inset-inline: 0; background: #ffffff52; }
 .p-seek-progress { background: linear-gradient(90deg,#9673ed,#c6b7ff); }
 .p-seek-progress::after { content: ''; position: absolute; right: -4px; top: -2px; width: 8px; height: 8px;
   border-radius: 50%; background: #efeafa; }
@@ -850,8 +857,14 @@ body.watching #main { width: 100%; max-width: 1780px; margin: 0 auto; padding: c
   #queue-title { font-size: 16px; }
   #queue-meta { font-size: 11px; margin: 0; }
   .watch-layout { display: block; }
-  .player-frame:not(:fullscreen) { height: calc(100dvh - 56px); width: auto; border: 0; }
-  #episode-panel { display: none; }
+  .player-frame:not(:fullscreen) { height: calc(100dvh - var(--chrome-height, 0px) - 56px); width: auto; border: 0; }
+  #episode-panel { margin: 16px auto; max-width: 920px; display: block; }
+  #queue-grid { height: auto; max-height: 65dvh; }
+}
+@media (max-width: 360px) {
+  .player-dock { --dock-gutter: 6px; }
+  .p-btn, .speed-control { width: 40px; }
+  #p-play { margin-inline-end: 2px; }
 }
 
 .window-titlebar { display: none; }

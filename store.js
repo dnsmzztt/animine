@@ -15,13 +15,16 @@ function loadJson(file, fallback) {
   try {
     return JSON.parse(fs.readFileSync(file, 'utf8'));
   } catch (e) {
-    return fallback;
+    if (e.code === 'ENOENT') return fallback;
+    throw e;
   }
 }
 
 function saveJson(file, obj) {
   ensure();
-  fs.writeFileSync(file, JSON.stringify(obj, null, 1));
+  const temp = file + '.' + process.pid + '.tmp';
+  fs.writeFileSync(temp, JSON.stringify(obj, null, 1));
+  fs.renameSync(temp, file);
 }
 
 // ---- watchlist: [{ key, source, animeId/slug, title, poster, year, addedAt }]
@@ -83,14 +86,14 @@ function clearProgress(animeKey, epNumber) {
 }
 
 module.exports = {
-  getDomains: () => loadJson(path.join(DATA_DIR, 'domains.json'), {}),
+  getDomains() {
+    try { return loadJson(path.join(DATA_DIR, 'domains.json'), {}); }
+    catch { return {}; }
+  },
   setDomain(source, origin) {
-    ensure();
     const file = path.join(DATA_DIR, 'domains.json');
-    const domains = { ...loadJson(file, {}), [source]: origin };
-    const temp = file + '.' + process.pid + '.tmp';
-    fs.writeFileSync(temp, JSON.stringify(domains, null, 2));
-    fs.renameSync(temp, file);
+    const domains = { ...module.exports.getDomains(), [source]: origin };
+    saveJson(file, domains);
   },
   getWatchlist,
   addToWatchlist,
