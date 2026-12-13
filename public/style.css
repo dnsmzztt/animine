@@ -836,6 +836,7 @@ body.watching #main { width: 100%; max-width: 1780px; margin: 0 auto; padding: c
 .p-time { margin-left: 0; color: #dedde7; white-space: nowrap; }
 .player-frame:fullscreen { inset: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none;
   margin: 0; border: 0; border-radius: 0; aspect-ratio: auto; }
+.player-frame:fullscreen:has(> .player-dock.hidden-ui:not([inert])) video { cursor: none; }
 .player-frame video { position: absolute; inset: 0; object-fit: contain; object-position: center; }
 .card-badges, .edition-badges { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
 .card-badges { min-width: 0; }
