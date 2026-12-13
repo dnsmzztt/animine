@@ -771,12 +771,39 @@ body.watching #main { width: 100%; max-width: 1780px; margin: 0 auto; padding: c
 .queue-heading h2 { font-size: 19px; margin: 0; }
 
 .queue-auto { min-height: 47px; font-size: 13px; color: #c4bdcf; cursor: pointer; margin: 4px 0; }
-.queue-auto input { width: 34px; height: 20px; appearance: none; border-radius: 12px; margin: 0;
+.queue-auto input { flex: none; width: 34px; height: 20px; appearance: none; border-radius: 12px; margin: 0;
   border: 1px solid #5b5567; background: #312e3a; position: relative; cursor: pointer; }
 .queue-auto input::after { content: ''; position: absolute; left: 3px; top: 3px; width: 12px; height: 12px;
   border-radius: 50%; background: #e8e4ed; transition: transform .18s; }
 .queue-auto input:checked { background: #c1a8e8; border-color: #c1a8e8; }
 .queue-auto input:checked::after { transform: translateX(14px); background: #2a1c40; }
+.p-top .timing-open { margin-left: auto; pointer-events: auto; }
+.p-top.hidden-ui .timing-open { visibility: hidden; pointer-events: none; }
+.timing-open { gap: 7px; padding-inline: 10px; font-size: 12px; }
+.timing-open::before { content: ''; width: 13px; height: 12px; background: currentColor;
+  clip-path: polygon(0 0, 50% 50%, 50% 0, 100% 50%, 50% 100%, 50% 50%, 0 100%); }
+#timing-dialog { width: min(440px, calc(100vw - 24px)); max-width: none; max-height: calc(100dvh - var(--chrome-height, 0px) - 24px);
+  overflow: auto; background: #151721; color: var(--text); border: 1px solid #444156;
+  border-radius: 18px; padding: 18px 22px 22px; box-shadow: 0 16px 56px #0008; }
+#timing-dialog::backdrop { background: #040510b0; }
+#timing-form :is(header, footer, fieldset div) { display: flex; align-items: center; gap: 10px; }
+#timing-form :is(header, footer) { justify-content: space-between; }
+#timing-heading { font-size: 18px; margin: 0; }
+#timing-close { font-size: 25px; cursor: pointer; margin-right: -8px; }
+#timing-form .queue-auto { padding: 0; min-height: 38px; font-size: 14px; color: var(--text); cursor: pointer; }
+#timing-form fieldset { margin: 18px 0; border: 0; min-width: 0; padding: 0; }
+#timing-form legend { font-weight: 650; padding: 0; font-size: 14px; }
+#timing-form p { font-size: 13px; color: #b7bdd1; line-height: 1.5; margin: 8px 0 12px; }
+#timing-form #timing-info { color: #d7c7fa; }
+#timing-form fieldset div { margin-top: 8px; font-size: 13px; }
+#timing-form fieldset input { min-width: 0; width: 74px; margin-left: auto; padding: 8px; border-radius: 8px;
+  border: 1px solid #4b4960; background: #0e1018; color: var(--text); font: inherit; font-variant-numeric: tabular-nums; }
+#timing-form #timing-error { color: #ffaeb6; }
+#timing-error:empty { display: none; }
+@media (max-width: 480px) {
+  #timing-dialog { padding: 12px 16px 16px; }
+  #timing-form fieldset input { font-size: 16px; flex: none; }
+}
 #queue-grid { max-height: min(58vh,660px); overflow-y: auto; scrollbar-gutter: stable; }
 #queue-grid .ep-cell { padding-inline: 8px; min-height: 54px; }
 @media (min-width: 951px) {
@@ -788,13 +815,16 @@ body.watching #main { width: 100%; max-width: 1780px; margin: 0 auto; padding: c
   --dock-gutter: clamp(12px, 1.8vw, 32px);
   position: absolute; z-index: 9; inset: auto 0 0; display: grid; gap: 8px;
   padding: 32px max(var(--dock-gutter), env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(var(--dock-gutter), env(safe-area-inset-left));
-  background: linear-gradient(0deg, #090b13f5, #090b13c7 54%, transparent);
-  pointer-events: none; transition: opacity .22s, visibility .22s;
+  pointer-events: none; transition: visibility .22s;
 }
-.player-dock.hidden-ui { opacity: 0; visibility: hidden; }
-.episode-actions { display: flex; align-items: center; gap: 8px; }
-.episode-actions:not(:has(.episode-action:not(.hidden))) { display: none; }
-#nav-next { margin-left: auto; }
+.player-dock::before { content: ''; position: absolute; inset: 0; z-index: -1;
+  background: linear-gradient(0deg, #090b13f5, #090b13c7 54%, transparent); }
+.player-dock::before, .p-controls, #edition-status { transition: opacity .22s; }
+.player-dock.hidden-ui { visibility: hidden; }
+.player-dock.hidden-ui::before, .player-dock.hidden-ui :is(.p-controls, #edition-status) { opacity: 0; }
+.episode-actions:not([hidden]) { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
+.player-dock:not([inert]) .episode-actions.persistent { visibility: visible; }
+.player-dock[inert] .episode-actions { display: none; }
 #edition-status { justify-self: start; margin: 0; padding: 5px 10px; border-radius: 6px;
   background: #10131cef; color: var(--text); font-size: 12px; }
 #edition-status:empty { display: none; }
@@ -811,10 +841,19 @@ body.watching #main { width: 100%; max-width: 1780px; margin: 0 auto; padding: c
 #player-editions button[aria-pressed=true]::after { content: '✓'; float: right; }
 #player-editions button:hover { background: #ffffff18; }
 #player-editions button:disabled { cursor: wait; }
-.episode-action { pointer-events: auto; min-height: 38px; padding: 6px 14px; cursor: pointer;
-  border: 1px solid #ffffff36; border-radius: 10px; font: 600 13px/1.2 'Inter',system-ui,sans-serif;
-  background: #191d2aeb; color: #f5f4fb; }
-#nav-next { background: #ece5fa; color: #211a2c; }
+.episode-action:not([hidden]) { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.episode-action { pointer-events: auto; min-height: 44px; padding: 8px 16px; cursor: pointer;
+  border: 1px solid #ffffff59; border-radius: 11px; font: 650 14px/1.2 'Inter',system-ui,sans-serif;
+  background: #191d2aef; color: #f5f4fb; box-shadow: 0 3px 14px #0005; }
+#nav-next { position: relative; overflow: hidden; background: #ece5fa; color: #211a2c; }
+#nav-next svg { width: 17px; height: 17px; }
+#next-seconds { min-width: 2em; font-variant-numeric: tabular-nums; }
+#next-seconds:empty { display: none; }
+#nav-next:has(#next-seconds:not(:empty))::after { content: ''; position: absolute; inset: auto 0 0;
+  height: 4px; background: #7541c7; transform-origin: left; transform: scaleX(var(--elapsed, 0)); }
+@media (prefers-reduced-motion: no-preference) {
+  #nav-next::after { transition: transform .24s linear; }
+}
 .episode-action:hover { filter: brightness(1.15); }
 .p-controls { position: relative; pointer-events: auto; }
 .p-btnrow { gap: 5px; }
@@ -836,7 +875,7 @@ body.watching #main { width: 100%; max-width: 1780px; margin: 0 auto; padding: c
 .p-time { margin-left: 0; color: #dedde7; white-space: nowrap; }
 .player-frame:fullscreen { inset: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none;
   margin: 0; border: 0; border-radius: 0; aspect-ratio: auto; }
-.player-frame:fullscreen:has(> .player-dock.hidden-ui:not([inert])) video { cursor: none; }
+.player-frame:fullscreen:has(> .player-dock.hidden-ui:not([inert])) :is(video, .episode-action) { cursor: none; }
 .player-frame video { position: absolute; inset: 0; object-fit: contain; object-position: center; }
 .card-badges, .edition-badges { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
 .card-badges { min-width: 0; }
@@ -880,7 +919,8 @@ body.watching #main { width: 100%; max-width: 1780px; margin: 0 auto; padding: c
   .player-dock { --dock-gutter: 10px; padding-top: 20px; padding-bottom: max(4px, env(safe-area-inset-bottom)); gap: 5px; }
   .p-btnrow { gap: 0; }
   .p-btn, .speed-control { width: 44px; height: 44px; }
-  .episode-action { min-height: 36px; padding-inline: 10px; }
+  .episode-action { min-height: 38px; padding-inline: 10px; font-size: 12px; }
+  .episode-action:not([hidden]) { gap: 5px; }
   #player-editions button { min-height: 38px; padding-inline: 8px; }
 
 }

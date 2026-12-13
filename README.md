@@ -44,6 +44,16 @@ Nella libreria puoi spostare il focus con le frecce e aprire un titolo con Invio
 
 Sul desktop trovi l’elenco degli episodi accanto al video. Sul telefono in verticale è sotto il player. Ogni riga indica se una puntata è in visione, è stata completata o ha un punto di ripresa. Puoi regolare la velocità dalla barra video e l’avanzamento automatico dal pannello Episodi.
 
+## Sigle e recap
+
+Durante la riproduzione, **Salta recap** e **Salta intro** restano visibili nel tratto corrispondente anche quando scompare la barra del player. Per saltarli automaticamente, apri **Sigle e recap** dal pannello Episodi o in alto a destra a schermo intero e attiva **Salta intro e recap in automatico**.
+
+Con **Avanzamento automatico** attivo, ai titoli di coda parte un conto alla rovescia di 8 secondi. Premi **Prossima puntata** per passare subito alla successiva oppure **Resta** per guardare anche le scene dopo i titoli. La pausa ferma il conto. Senza un orario per i titoli, il conto termina alla fine del video. Sull’ultima puntata puoi saltare i titoli se ne conosciamo la durata.
+
+AniMine usa prima i tempi dell’episodio forniti dalla fonte. Per cercare quelli mancanti su [AniSkip](https://api.aniskip.com/docs) invia l’ID MyAnimeList della serie, il numero dell’episodio e la durata del video. Puoi disattivare la ricerca in **Sigle e recap**. Se manca il tempo dell’intro puoi avanzare manualmente di 90 secondi con **Salta intro · +1:30**.
+
+Per una serie senza tempi precisi puoi indicare l’inizio e la fine dell’intro o del recap e il tempo che resta dall’inizio dei titoli alla fine del video. Scrivi ad esempio `1:30` oppure usa **Qui** nel punto desiderato. AniMine salva questi tempi sul dispositivo e li usa solo per completare quelli mancanti in puntate della stessa edizione con durata simile.
+
 ## Verifica dei progressi
 
-Esegui `npm test` per verificare i feed delle uscite, i domini delle fonti, la lettura dei dati precedenti e l’ordine dei salvataggi.
+Esegui `npm test` per verificare anche la selezione dei tempi delle sigle e il conto alla rovescia, oltre ai feed delle uscite, ai domini delle fonti, alla lettura dei dati precedenti e all’ordine dei salvataggi.

@@ -1,6 +1,7 @@
 'use strict';
 
 const { app, BrowserWindow, dialog } = require('electron');
+const os = require('node:os');
 const path = require('node:path');
 
 app.setName('AniMine');
@@ -8,66 +9,26 @@ app.setAppUserModelId('it.animine.desktop');
 let mainWindow;
 let server;
 const windows = process.platform === 'win32';
-const windowBackground = windows ? '#00000000' : '#0b0d14';
-const windowRadius = 14;
+const windows11 = windows && Number(os.release().split('.')[2]) >= 22000;
+const windowBackground = '#0b0d14';
 
-// Il rosso della X nativa viene disegnato sopra il bordo CSS. Ritagliamo solo
-// l'angolo in alto a destra, seguendo la curva al centro di ogni riga.
-function closeButtonShape(width, height, radius) {
-  const rows = [];
-  for (let y = 0; y < radius; y++) {
-    const dy = radius - y - 0.5;
-    const inset = Math.round(radius - Math.sqrt(radius ** 2 - dy ** 2));
-    rows.push({ x: 0, y, width: width - inset, height: 1 });
-  }
-  rows.push({ x: 0, y: radius, width, height: height - radius });
-  return rows;
-}
-
+// Windows 11 ritaglia anche la X nativa. Il bordo interno segue la stessa curva.
 function syncWindowCorners(win) {
-  let lastRadius, lastWidth, lastHeight;
-  // Su Windows una finestra trasparente può restituire false da isFullScreen anche dopo l'ingresso.
-  let fullscreen = false;
+  let lastRadius;
   const sync = () => {
     if (win.isDestroyed() || win.isMinimized()) return;
-    const radius = fullscreen || win.isMaximized() || win.isSnapped() ? 0 : windowRadius;
-    const [width, height] = win.getSize();
-    const radiusChanged = radius !== lastRadius;
-    if (!radiusChanged && (!radius || (width === lastWidth && height === lastHeight))) return;
+    const radius = win.isFullScreen() || win.isMaximized() || win.isSnapped() ? 0 : 8;
+    if (radius === lastRadius) return;
     lastRadius = radius;
-    lastWidth = width;
-    lastHeight = height;
-    win.setShape(radius ? closeButtonShape(width, height, radius) : []);
-    if (radiusChanged) win.webContents.send('window-corners', radius);
+    win.webContents.send('window-corners', radius);
   };
   win.webContents.on('dom-ready', () => {
     lastRadius = undefined;
     sync();
   });
-  win.on('enter-full-screen', () => {
-    fullscreen = true;
-    sync();
-  });
-  win.on('leave-full-screen', () => {
-    fullscreen = false;
-    sync();
-  });
-  for (const event of ['resize', 'maximize', 'unmaximize', 'restore']) {
+  for (const event of ['resize', 'moved', 'maximize', 'unmaximize', 'restore', 'enter-full-screen', 'leave-full-screen']) {
     win.on(event, sync);
   }
-
-  // La barra trasparente riceve il doppio clic ma Windows può ignorare la massimizzazione.
-  const WM_NCLBUTTONDBLCLK = 0x00A3;
-  const HTCAPTION = 2;
-  win.hookWindowMessage(WM_NCLBUTTONDBLCLK, hit => {
-    if (hit.readUInt32LE(0) !== HTCAPTION || fullscreen) return;
-    const maximized = win.isMaximized();
-    setImmediate(() => {
-      if (win.isDestroyed() || win.isMaximized() !== maximized) return;
-      if (maximized) win.unmaximize();
-      else win.maximize();
-    });
-  });
 }
 
 async function openLibrary() {
@@ -81,14 +42,15 @@ async function openLibrary() {
   mainWindow = new BrowserWindow({
     title: 'AniMine', width: 1340, height: 850, minWidth: 360, minHeight: 320,
     titleBarStyle: 'hidden', roundedCorners: true, show: false,
-    ...(windows && { frame: false, transparent: true, thickFrame: true }),
+    // La trasparenza disattiva il frame nativo di Windows e lascia i pulsanti sopra il video in fullscreen.
+    ...(windows && { frame: false, thickFrame: true }),
     titleBarOverlay: { color: windowBackground, symbolColor: '#abb3c6', height: 36 },
     backgroundColor: windowBackground, autoHideMenuBar: true,
     icon: path.join(__dirname, 'AniMine.ico'),
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false,
       preload: path.join(__dirname, 'preload.js') },
   });
-  if (windows) syncWindowCorners(mainWindow);
+  if (windows11) syncWindowCorners(mainWindow);
   mainWindow.once('ready-to-show', () => mainWindow.show());
   mainWindow.removeMenu();
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));

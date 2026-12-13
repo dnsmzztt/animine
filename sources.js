@@ -43,6 +43,7 @@ function requestText(url, options = {}) {
           ...headers,
         },
         timeout: options.timeout || 25000,
+        signal: options.signal,
       },
       (res) => {
         res.on('error', reject);
@@ -102,6 +103,59 @@ function pickPoster(images) {
     (images.image_variants && images.image_variants.poster && images.image_variants.poster['384']) ||
     null
   );
+}
+
+// I tempi di AniSkip sono associati all'ID MyAnimeList della stagione e
+// alla durata dell'edizione. Un titolo simile non basta per abbinarli.
+function malId(value) {
+  if (typeof value !== 'number' && typeof value !== 'string') return null;
+  const id = Number(value);
+  return /^\d+$/.test(value) && Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
+function validInterval(start, end) {
+  return Number.isFinite(start) && Number.isFinite(end) && start >= 0 && end > start;
+}
+
+function aniSkipSegments(data, duration) {
+  if (data?.found !== true || !Array.isArray(data.results)) return [];
+  const segments = [];
+  const tolerance = Math.min(10, duration * 0.01);
+  for (const result of data.results) {
+    const type = result?.skipType;
+    const length = result?.episodeLength;
+    const { startTime: start, endTime: end } = result?.interval || {};
+    if (!['op', 'recap', 'ed'].includes(type) || !validInterval(start, end) ||
+        !Number.isFinite(length) || Math.abs(length - duration) > tolerance ||
+        start >= duration || end > length + 1 || end - start > duration / 2) continue;
+    // I dati della community possono riferirsi a un montaggio diverso anche
+    // con durata simile. Scarta sigle fuori posto e titoli in mezzo all'episodio.
+    if (type === 'ed' ? start < duration * 0.75 || duration - end > 180 : start >= duration / 2) continue;
+    segments.push({ type, start, end: Math.min(end, duration) });
+  }
+  return segments.sort((a, b) => a.start - b.start);
+}
+
+const markerCache = new Map();
+function episodeMarkers(id, episode, duration) {
+  const key = `${id}:${episode}:${duration}`;
+  const cached = markerCache.get(key);
+  if (cached?.expires > Date.now()) return cached.promise;
+  if (cached) markerCache.delete(key);
+  const url = `https://api.aniskip.com/v2/skip-times/${id}/${episode}?types=op&types=ed&types=recap&episodeLength=${duration}`;
+  // Condividi le richieste in corso. In caso di errore il player rimane
+  // operativo e può ritentare dopo un minuto.
+  const entry = { expires: Date.now() + 60000 };
+  entry.promise = fetchJson(url, { signal: AbortSignal.timeout(3000), maxRedirects: 0 })
+    .then(data => {
+      const segments = aniSkipSegments(data, duration);
+      if (segments.length) entry.expires = Date.now() + 3600000;
+      return segments;
+    })
+    .catch(() => []);
+  if (markerCache.size >= 128) markerCache.delete(markerCache.keys().next().value);
+  markerCache.set(key, entry);
+  return entry.promise;
 }
 
 // ---------------------------------------------------------------------------
@@ -274,9 +328,26 @@ async function unityDetails(animeId, slug, episodeId) {
   }
   return {
     anime,
+    malId: anime && String(anime.id) === String(animeId) ? malId(anime.mal_id) : null,
     related,
     embedUrl: em ? decodeEntities(em[1]) : null,
   };
+}
+
+function unitySegments(html) {
+  const json = html.match(/\btimestamps\s*:\s*(\[[^\]]*\])/);
+  if (!json) return [];
+  const types = new Map([['intro', 'op'], ['outro', 'ed'], ['recap', 'recap']]);
+  const segments = [];
+  try {
+    for (const row of JSON.parse(json[1])) {
+      const type = types.get(row?.kind);
+      if (type && validInterval(row.start_time, row.end_time)) {
+        segments.push({ type, start: row.start_time, end: row.end_time });
+      }
+    }
+  } catch { /* I marcatori facoltativi non devono bloccare la riproduzione. */ }
+  return segments;
 }
 
 async function unityResolveStream(embedUrl) {
@@ -330,7 +401,7 @@ async function unityResolveStream(embedUrl) {
       results.push({ name: s.name, error: e.message });
     }
   }
-  return results;
+  return { servers: results, segments: unitySegments(er.text) };
 }
 
 async function unityStreamFor(animeId, slug, episodeId) {
@@ -345,12 +416,13 @@ async function unityStreamFor(animeId, slug, episodeId) {
   if (!em) throw new Error('embedUrl non trovato');
   const embedUrl = decodeEntities(em[1]);
   const tm = html.match(/<title[^>]*>([^<]+)/);
-  const servers = await unityResolveStream(embedUrl);
+  const { servers, segments } = await unityResolveStream(embedUrl);
   return {
     title: tm ? decodeEntities(tm[1].replace(/Episodio.*$/, '').trim()) : null,
     episode: episodeId,
     embedUrl,
     servers,
+    segments,
   };
 }
 
@@ -533,6 +605,7 @@ async function saturnDetails(animeSlug) {
       const plot = story?.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').trim();
       meta = {
         name: o.name,
+        malId: malId(html.match(/\bhref=["']https:\/\/(?:www\.)?myanimelist\.net\/anime\/(\d+)(?=[\/?#"'\s])/i)?.[1]),
         editions: namedEdition.length ? namedEdition : saturnEditions(html.match(/<title>([^<]*)<\/title>/i)?.[1]),
         description: plot ? decodeEntities(plot) : o.description,
         genre: o.genre,
@@ -663,6 +736,7 @@ module.exports = {
   fetchJson,
   searchAll,
   latestReleases,
+  episodeMarkers,
   home,
   unitySearch,
   unityLatestEpisodes,

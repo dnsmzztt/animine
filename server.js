@@ -80,6 +80,19 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, await sources.latestReleases(source, page));
     }
 
+    if (route === '/api/markers' && req.method === 'GET') {
+      const id = url.searchParams.get('malId');
+      const episode = url.searchParams.get('episode');
+      const duration = url.searchParams.get('duration');
+      if (!/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id)) ||
+          !/^\d+(?:\.\d+)?$/.test(episode) || Number(episode) > Number.MAX_SAFE_INTEGER ||
+          !/^\d+(?:\.\d+)?$/.test(duration) || Number(duration) < 1 || Number(duration) > 86400) {
+        return sendJson(res, 400, { error: 'ID, episodio o durata non validi' });
+      }
+      const segments = await sources.episodeMarkers(Number(id), Number(episode), Number(duration));
+      return sendJson(res, 200, { segments });
+    }
+
     if (route === '/api/search' && req.method === 'GET') {
       const q = url.searchParams.get('q') || '';
       if (!q) return sendJson(res, 400, { error: 'q obbligatorio' });

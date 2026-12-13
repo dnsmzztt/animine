@@ -1,6 +1,6 @@
 'use strict';
 
-/* global Hls */
+/* global Hls, initEpisodeActions, loadEpisodeTimings, updateEpisodeActions */
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
@@ -815,6 +815,7 @@ async function openDetail(item, episodeNumber) {
       if (state.detail !== detail || state.view !== 'detail') return;
       const firstVideoId = list.find(ep => ep.videos?.length)?.videos[0]?.id;
       const det = firstVideoId ? await api(`/api/unity/details/${item.id}/${encodeURIComponent(item.slug)}/${firstVideoId}`).catch(() => null) : null;
+      detail.malId = det?.malId;
       episodes = list.map((e) => ({ number: e.number, id: e.id, videos: e.videos || [] }));
       if (det && det.anime) {
         meta = {
@@ -836,6 +837,7 @@ async function openDetail(item, episodeNumber) {
         api('/api/saturn/details/' + encodeURIComponent(item.slug)).catch(() => null),
         api('/api/saturn/episodes/' + encodeURIComponent(item.slug)),
       ]);
+      detail.malId = det?.malId;
       episodes = (eps.episodes || []).map((e) => ({ number: e.number, url: e.url }));
       if (det) {
         item.editions = det.editions || item.editions;
@@ -1008,13 +1010,12 @@ function renderEpisodes(eps) {
 // player
 // ---------------------------------------------------------------------------
 
-const INTRO_END = 95;    // secondi: fine tipica intro
-
 function closePlayer(switching = false) {
   const p = state.player;
   if (!p) return;
   saveProgress(p);
   state.player = null;
+  if ($('#timing-dialog').open) $('#timing-dialog').close();
   if (!switching) {
     $('#queue-grid').replaceChildren();
     if (document.fullscreenElement === $('#player-frame')) document.exitFullscreen().catch(() => {});
@@ -1045,6 +1046,7 @@ function playerError(message) {
   $('#player-retry').classList.remove('hidden');
   const frameHadFocus = $('#player-frame').contains(document.activeElement);
   $('.player-dock').inert = true;
+  $$('.timing-open').forEach(button => { button.disabled = true; });
   if (frameHadFocus) $('#player-retry').focus({ preventScroll: true });
 }
 
@@ -1053,7 +1055,7 @@ async function unityPlaylist(item, ep, version, signal) {
   const d = await api(`/api/unity/stream/${item.id}/${encodeURIComponent(item.slug)}/${videoId}`, { signal });
   const server = (d.servers || []).find(s => s.playlist);
   if (!server) throw new Error('Nessun server disponibile');
-  return server.playlist;
+  return { playlist: server.playlist, segments: d.segments };
 }
 
 function updatePlayerEditions(p) {
@@ -1077,12 +1079,12 @@ async function switchPlayerEdition(language) {
   $('#edition-status').textContent = 'Caricamento della versione…';
   try {
     const signal = AbortSignal.any([p.events.signal, AbortSignal.timeout(30000)]);
-    const playlist = await unityPlaylist(p.item, p.ep, version, signal);
+    const stream = await unityPlaylist(p.item, p.ep, version, signal);
     if (state.player !== p) return;
     // Il video precedente continua durante la richiesta: acquisisci il punto solo al passaggio.
     const video = $('#player');
-    await playEpisode(p.ep, { version, playlist, position: video.currentTime, paused: video.paused,
-      fallback: { version: p.version, playlist: p.playlist } });
+    await playEpisode(p.ep, { version, ...stream, position: video.currentTime, paused: video.paused,
+      fallback: { version: p.version, playlist: p.playlist, segments: p.nativeSegments } });
   } catch {
     if (state.player === p) $('#edition-status').textContent = 'Cambio lingua non riuscito. Riprova.';
   } finally {
@@ -1107,6 +1109,9 @@ async function playEpisode(ep, handoff = null) {
     idx: episodes.indexOf(ep),
     ready: false,
     completed: false,
+    stay: previous?.ep === ep && previous.stay,
+    autoSkipped: new Set(),
+    segments: [],
     handoff,
     pending: previous?.pending,
     hls: null,
@@ -1120,8 +1125,8 @@ async function playEpisode(ep, handoff = null) {
   $('#overlay-text').textContent = handoff ? 'Cambio lingua…' : 'Risoluzione stream…';
   $('#player-overlay').classList.remove('hidden');
   $('.player-dock').inert = true;
-  $('#skip-intro').classList.add('hidden');
-  $('#nav-next').classList.add('hidden');
+  $('.episode-actions').hidden = true;
+  $$('.timing-open').forEach(button => { button.disabled = true; });
   $('#p-anime-title').textContent = item.title;
   $('#p-ep-info').textContent = 'Episodio ' + ep.number;
   setPlayIcon(false);
@@ -1140,7 +1145,7 @@ async function playEpisode(ep, handoff = null) {
   p.startupTimer = setTimeout(() => playerError('Il video tarda a rispondere. Puoi attendere o riprovare.'), 30000);
 
   try {
-    let playlist = null;
+    let stream;
     if (source === 'unity') {
       // usa il VIDEO id (univoco): l'episode id può collidere con altri anime
       const language = { dub: 'ita', sub: 'jpn' }[item.preferredEdition];
@@ -1153,16 +1158,16 @@ async function playEpisode(ep, handoff = null) {
         if (!handoff && language && !preferred) toast('Questa puntata è disponibile in ' + label);
       }
       updatePlayerEditions(p);
-      playlist = handoff?.playlist || await unityPlaylist(item, ep, version, request.signal);
+      stream = handoff?.playlist ? handoff : await unityPlaylist(item, ep, version, request.signal);
     } else {
       updatePlayerEditions(p);
-      const d = await api(`/api/saturn/stream/${encodeURIComponent(item.slug)}/${ep.number}`, request);
-      playlist = d.playlist;
+      stream = await api(`/api/saturn/stream/${encodeURIComponent(item.slug)}/${ep.number}`, request);
     }
     if (state.player !== p) return;
-    if (!playlist) throw new Error('Nessuna sorgente video disponibile');
-    p.playlist = playlist;
-    setupMedia(playlist, video, p);
+    if (!stream.playlist) throw new Error('Nessuna sorgente video disponibile');
+    p.playlist = stream.playlist;
+    p.nativeSegments = stream.segments || [];
+    setupMedia(p.playlist, video, p);
   } catch {
     if (state.player === p) playerError('Impossibile caricare la puntata da ' + sourceName(source) + '. Riprova tra poco.');
   }
@@ -1196,7 +1201,7 @@ function bumpPlayerUI() {
   clearTimeout(uiHideTimer);
   uiHideTimer = setTimeout(() => {
     const video = $('#player');
-    if (video.paused || state.player?.resolvingEdition || $('#player-language').open || $('.player-dock :focus-visible, .speed-control:focus-within')) return;
+    if (video.paused || state.player?.resolvingEdition || $('#player-language').open || $('#player-frame button:focus-visible, .player-dock :focus-visible, .speed-control:focus-within')) return;
     $('#p-top').classList.add('hidden-ui');
     $('.player-dock').classList.add('hidden-ui');
   }, 3000);
@@ -1218,6 +1223,8 @@ function setupMedia(playlist, video, p) {
       if (document.activeElement === $('#player-retry')) video.focus({ preventScroll: true });
       $('#player-overlay').classList.add('hidden');
       $('.player-dock').inert = false;
+      $$('.timing-open').forEach(button => { button.disabled = false; });
+      loadEpisodeTimings(p);
       if (!handoff?.paused) video.play().catch(() => resetPlayerUI());
       p.timer = setInterval(() => saveProgress(p), 5000);
       onTimeUpdate();
@@ -1239,6 +1246,7 @@ function setupMedia(playlist, video, p) {
     p.completed = false;
     setPlayIcon(true);
     bumpPlayerUI();
+    updateEpisodeActions(p);
   }, events);
   video.addEventListener('pause', () => {
     if (!video.ended) saveProgress(p);
@@ -1246,6 +1254,14 @@ function setupMedia(playlist, video, p) {
     resetPlayerUI();
   }, events);
   video.addEventListener('ended', onEnded, events);
+  video.addEventListener('seeking', () => {
+    p.countdown = null;
+    if (p.ready && video.currentTime < p.lastPlayedTime) p.rewindTarget = video.currentTime;
+  }, events);
+  video.addEventListener('seeked', () => updateEpisodeActions(p), events);
+  video.addEventListener('durationchange', () => {
+    if (p.ready && Number.isFinite(video.duration) && Math.abs(video.duration - (p.timedDuration || 0)) > 2) loadEpisodeTimings(p);
+  }, events);
   video.addEventListener('timeupdate', onTimeUpdate, events);
   video.addEventListener('progress', updateSeekUI, events);
   video.addEventListener('error', () => playerError('Impossibile riprodurre questo video'), events);
@@ -1271,21 +1287,12 @@ function onTimeUpdate() {
   const p = state.player;
   if (!p || !video.duration) return;
   const t = video.currentTime;
-  const left = video.duration - t;
+  if (!video.seeking) p.lastPlayedTime = t;
 
   updateSeekUI();
   $('#p-time').textContent = `${fmtTime(t)} / ${fmtTime(video.duration)}`;
 
-  // skip intro: nei primi 95s
-  const introBtn = $('#skip-intro');
-  introBtn.classList.toggle('hidden', !(t > 8 && t < INTRO_END && video.duration > INTRO_END + 20));
-  introBtn.onclick = () => { video.currentTime = INTRO_END; };
-
-  // Proponi la puntata successiva negli ultimi 20 secondi.
-  const nearEnd = left >= 0 && left < 20 && p.idx < p.epList.length - 1;
-  const nextBtn = $('#nav-next');
-  nextBtn.classList.toggle('hidden', !nearEnd);
-  nextBtn.onclick = () => finishEpisode(p, true);
+  updateEpisodeActions(p);
 }
 
 function setPlayIcon(playing) {
@@ -1379,6 +1386,7 @@ function toggleFullscreen() {
 
 function initPlayerControls() {
   const video = $('#player');
+  initEpisodeActions(video);
   const seek = $('#p-seek');
   const picker = $('#player-language');
   for (const button of $$('#player-editions button')) {
@@ -1388,7 +1396,11 @@ function initPlayerControls() {
       switchPlayerEdition(button.dataset.language);
     };
   }
-  picker.addEventListener('toggle', () => { if (state.player) bumpPlayerUI(); });
+  picker.addEventListener('toggle', () => {
+    if (!state.player) return;
+    bumpPlayerUI();
+    updateEpisodeActions(state.player);
+  });
   document.addEventListener('pointerdown', e => {
     if (picker.open && !picker.contains(e.target)) picker.open = false;
   });
@@ -1471,7 +1483,9 @@ function initPlayerControls() {
 }
 
 function onEnded() {
-  finishEpisode(state.player, $('#auto-next').checked);
+  const p = state.player;
+  if (!p || !$('#player').ended) return;
+  finishEpisode(p, $('#auto-next').checked && !p.stay && !p.resolvingEdition && !$('#player-language').open);
 }
 
 function finishEpisode(p, advance) {
@@ -1737,9 +1751,6 @@ function init() {
     if (document.hidden) saveProgress(state.player);
   });
   initDirectionalNavigation();
-  const autoNext = $('#auto-next');
-  autoNext.checked = localStorage.getItem('animine:auto-next') !== 'off';
-  autoNext.onchange = () => localStorage.setItem('animine:auto-next', autoNext.checked ? 'on' : 'off');
   const speed = $('#p-speed');
   speed.value = localStorage.getItem('animine:speed') || '1';
   if (!speed.value) speed.value = '1';

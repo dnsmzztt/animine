@@ -174,6 +174,7 @@
               <div class="p-anime-title" id="p-anime-title"></div>
               <div class="p-ep-info" id="p-ep-info"></div>
             </div>
+            <button class="action-btn timing-open" aria-haspopup="dialog" aria-controls="timing-dialog" disabled>Sigle e recap</button>
           </div>
 
           <!-- flash play/pausa al centro -->
@@ -181,9 +182,13 @@
 
           <div class="player-dock" inert>
             <p id="edition-status" role="status"></p>
-            <div class="episode-actions">
-              <button class="episode-action hidden" id="skip-intro">Salta intro</button>
-              <button class="episode-action hidden" id="nav-next">Prossima puntata</button>
+            <div class="episode-actions" hidden>
+              <button class="episode-action" id="skip-intro" hidden>Salta intro</button>
+              <button class="episode-action" id="stay-here" hidden>Resta</button>
+              <button class="episode-action" id="nav-next" hidden>
+                <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor"><path d="M3 3v14l11-7zM15 3h2v14h-2z"/></svg>
+                Prossima puntata<span id="next-seconds" aria-hidden="true"></span>
+              </button>
             </div>
             <div class="p-controls" id="p-controls">
               <div class="p-seek" id="p-seek" tabindex="0" role="slider" aria-label="Posizione video" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
@@ -218,10 +223,35 @@
               </div>
             </div>
           </div>
+          <dialog id="timing-dialog" aria-labelledby="timing-heading">
+            <form id="timing-form">
+              <header>
+                <h2 id="timing-heading">Sigle e recap</h2>
+                <button class="source-icon" type="button" id="timing-close" aria-label="Chiudi">×</button>
+              </header>
+              <label class="queue-auto"><span>Salta intro e recap in automatico</span><input id="auto-intro" type="checkbox"></label>
+              <label class="queue-auto"><span>Avanzamento automatico</span><input id="timing-auto-next" type="checkbox"></label>
+              <label class="queue-auto"><span>Cerca i tempi mancanti su AniSkip</span><input id="use-aniskip" type="checkbox"></label>
+              <p id="timing-info"></p>
+              <fieldset>
+                <legend>Tempi per questa serie</legend>
+                <p>Valgono per puntate di durata simile quando mancano i tempi. Scrivi minuti e secondi o premi “Qui”. Per i titoli indica quanto manca alla fine quando iniziano.</p>
+                <div><label for="intro-start">Inizio intro o recap</label><input id="intro-start" placeholder="0:00" maxlength="6" autocomplete="off"><button type="button" class="action-btn" data-time="intro-start" aria-label="Qui inizia l’intro o il recap">Qui</button></div>
+                <div><label for="intro-end">Fine intro o recap</label><input id="intro-end" placeholder="Auto" maxlength="6" autocomplete="off"><button type="button" class="action-btn" data-time="intro-end" aria-label="Qui finisce l’intro o il recap">Qui</button></div>
+                <div><label for="credits-length">Dai titoli alla fine</label><input id="credits-length" placeholder="Auto" maxlength="6" autocomplete="off"><button type="button" class="action-btn" data-time="credits-length" aria-label="Qui iniziano i titoli di coda">Qui</button></div>
+              </fieldset>
+              <p id="timing-error" role="alert"></p>
+              <footer>
+                <button id="timing-reset" class="action-btn" type="button">Azzera tempi</button>
+                <button class="btn primary" type="submit">Salva</button>
+              </footer>
+            </form>
+          </dialog>
         </div>
       </div>
       <aside id="episode-panel" aria-labelledby="queue-heading">
         <div class="queue-heading"><h2 id="queue-heading">Episodi</h2>
+          <button class="action-btn timing-open" aria-haspopup="dialog" aria-controls="timing-dialog" disabled>Sigle e recap</button>
         </div>
         <label class="queue-auto"><span>Avanzamento automatico</span><input id="auto-next" type="checkbox" checked></label>
         <div id="queue-grid"></div>
@@ -282,6 +312,8 @@
 </dialog>
 
 <script src="/vendor/hls.min.js"></script>
+<script src="/episode-timing.js"></script>
+<script src="/player-actions.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>
