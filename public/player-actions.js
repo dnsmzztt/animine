@@ -53,7 +53,8 @@ function updateEpisodeActions(p) {
   const { currentTime: time, duration } = video;
   if (state.player !== p || !p.ready || $('.player-dock').inert || !Number.isFinite(duration) || duration <= 0) return;
   const active = p.segments.find(s => time >= s.start && time < s.end);
-  const credits = p.segments.find(s => s.type === 'ed');
+  const outro = p.segments.find(s => s.type === 'ed');
+  const inOutro = active?.type === 'ed';
   const hasNext = p.idx < p.epList.length - 1;
   const canAdvance = hasNext && !p.stay && $('#auto-next').checked;
   const isIntro = active && active.type !== 'ed';
@@ -72,15 +73,15 @@ function updateEpisodeActions(p) {
   // Senza metadati il salto è relativo, visibilmente indicato e solo manuale.
   const fallback = !active && !p.lookupPending && !p.segments.some(s => s.type === 'op') && !p.jumped &&
     duration >= 240 && time < Math.min(300, duration * 0.3);
-  const showEnd = credits ? time >= credits.start : left <= Math.min(180, duration * 0.15);
-  const skipCredits = !hasNext && active?.type === 'ed';
-  p.skipTo = isIntro || skipCredits ? active.end : fallback ? time + 90 : null;
+  const showEnd = outro ? inOutro : left <= Math.min(180, duration * 0.15);
+  const skipOutro = !hasNext && inOutro;
+  p.skipTo = isIntro || skipOutro ? active.end : fallback ? time + 90 : null;
   p.countdown = EpisodeTiming.countdown(p.countdown, {
-    time, duration, credits, rate: video.playbackRate, enabled: canAdvance && !interacting, seeking: video.seeking,
+    time, duration, outro, rate: video.playbackRate, enabled: canAdvance && !interacting, seeking: video.seeking,
   });
   const countdown = p.countdown;
   const showNext = hasNext && (showEnd || Boolean(countdown));
-  if (credits && countdown?.left === 0 && !interacting && !video.paused) {
+  if (inOutro && countdown?.left === 0 && !interacting && !video.paused) {
     finishEpisode(p, true);
     return;
   }
@@ -90,11 +91,11 @@ function updateEpisodeActions(p) {
   const stay = $('#stay-here');
   const seconds = $('#next-seconds');
   actions.hidden = !showNext && p.skipTo === null;
-  actions.classList.toggle('persistent', Boolean(isIntro || skipCredits || (fallback && time < 20) ||
-    (showNext && !p.stay && (countdown || left <= 20 || (credits && time < credits.start + 20)))));
+  actions.classList.toggle('persistent', Boolean(isIntro || skipOutro || (fallback && time < 20) ||
+    (showNext && !p.stay && (countdown || left <= 20 || (inOutro && time < outro.start + 20)))));
   skip.hidden = p.skipTo === null;
   if (!skip.hidden) {
-    const label = skipCredits ? 'Salta titoli' : fallback ? 'Salta intro · +1:30' :
+    const label = skipOutro ? 'Salta outro' : fallback ? 'Salta intro · +1:30' :
       active.type === 'recap' ? 'Salta recap' : 'Salta intro';
     if (skip.textContent !== label) skip.textContent = label;
   }
@@ -109,20 +110,21 @@ function updateEpisodeActions(p) {
 }
 
 function showTimingInfo(p) {
-  const names = { op: 'Intro', recap: 'Recap', ed: 'Titoli' };
+  const names = { op: 'Intro', recap: 'Recap', ed: 'Outro' };
   const intervals = p.segments.map(s => names[s.type] + ' ' + fmtTime(s.start) + '–' + fmtTime(s.end));
   $('#timing-info').textContent = intervals.join(' · ') ||
     (p.lookupPending ? 'Ricerca dei tempi della puntata…' : 'Nessun tempo disponibile per questa puntata.');
 }
 
 function inputTime(seconds) {
+  seconds = Math.round(seconds);
   return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
 }
 
 function initEpisodeActions(video) {
   const dialog = $('#timing-dialog');
   const autoNext = $('#auto-next');
-  const fields = [$('#intro-start'), $('#intro-end'), $('#credits-length')];
+  const fields = [$('#intro-start'), $('#intro-end'), $('#outro-start'), $('#outro-end')];
   autoNext.checked = localStorage.getItem('animine:auto-next') !== 'off';
   autoNext.onchange = () => {
     localStorage.setItem('animine:auto-next', autoNext.checked ? 'on' : 'off');
@@ -159,8 +161,10 @@ function initEpisodeActions(video) {
       $('#auto-intro').checked = localStorage.getItem('animine:auto-intro') === 'on';
       $('#timing-auto-next').checked = autoNext.checked;
       $('#use-aniskip').checked = localStorage.getItem('animine:aniskip') !== 'off';
+      const outro = EpisodeTiming.savedOutro(video.duration, saved);
+      const values = [saved?.start, saved?.end, outro.start, outro.end];
       fields.forEach((field, i) => {
-        const value = saved && [saved.start, saved.end, saved.credits][i];
+        const value = values[i];
         field.value = value ? inputTime(value) : '';
       });
       initialTimes = fields.map(field => field.value);
@@ -171,16 +175,16 @@ function initEpisodeActions(video) {
   }
   for (const button of $$('[data-time]')) {
     button.onclick = () => {
-      const key = button.dataset.time;
-      const time = key === 'credits-length' ? video.duration - video.currentTime : video.currentTime;
-      $('#' + key).value = inputTime(Math.round(time));
+      $('#' + button.dataset.time).value = inputTime(video.currentTime);
     };
   }
   $('#timing-close').onclick = () => dialog.close();
   $('#timing-reset').onclick = () => fields.forEach(field => { field.value = ''; });
   dialog.addEventListener('close', () => {
-    if (editing === state.player) {
+    if (editing && editing === state.player) {
       video.focus({ preventScroll: true });
+      // In pausa non arriverà un timeupdate quando si chiude il pannello.
+      updateEpisodeActions(editing);
       if (resume) video.play().catch(() => {});
     }
     editing = null;
@@ -189,11 +193,11 @@ function initEpisodeActions(video) {
     event.preventDefault();
     if (!editing || editing !== state.player) return;
     const changed = fields.some((field, i) => field.value.trim() !== initialTimes[i]);
-    const [from, end, credits] = fields.map(field => EpisodeTiming.parseTime(field.value));
+    const [from, end, outroStart, outroEnd] = fields.map(field => EpisodeTiming.parseTime(field.value));
     const start = from ?? 0;
     const duration = video.duration;
     const error = $('#timing-error');
-    if ([start, end, credits].some(Number.isNaN)) {
+    if ([start, end, outroStart, outroEnd].some(Number.isNaN)) {
       error.textContent = 'Scrivi i tempi in minuti e secondi, ad esempio 1:30.';
       return;
     }
@@ -201,13 +205,19 @@ function initEpisodeActions(video) {
       error.textContent = 'La fine dell’intro deve seguire l’inizio e rientrare nel primo 60% della puntata.';
       return;
     }
-    if (changed && credits != null && (!credits || credits > duration * 0.35)) {
-      error.textContent = 'Indica la durata dalla sigla finale alla fine della puntata, entro il 35% del video.';
+    if (changed && (outroStart != null || outroEnd != null) &&
+        (outroStart == null || outroStart < duration * 0.65 || outroStart >= duration)) {
+      error.textContent = 'Indica l’inizio dell’outro nell’ultimo 35% della puntata.';
+      return;
+    }
+    if (changed && outroEnd != null && (outroEnd <= outroStart || outroEnd > Math.ceil(duration))) {
+      error.textContent = 'La fine dell’outro deve seguire l’inizio e rientrare nella puntata.';
       return;
     }
     try {
       if (changed) {
-        if (end || credits) localStorage.setItem(timingKey(editing), JSON.stringify({ duration, start, end, credits }));
+        const outro = outroStart == null ? null : { start: outroStart, end: outroEnd };
+        if (end || outro) localStorage.setItem(timingKey(editing), JSON.stringify({ duration, start, end, outro }));
         else localStorage.removeItem(timingKey(editing));
       }
       localStorage.setItem('animine:auto-intro', $('#auto-intro').checked ? 'on' : 'off');

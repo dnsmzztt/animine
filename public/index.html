@@ -230,15 +230,16 @@
                 <button class="source-icon" type="button" id="timing-close" aria-label="Chiudi">×</button>
               </header>
               <label class="queue-auto"><span>Salta intro e recap in automatico</span><input id="auto-intro" type="checkbox"></label>
-              <label class="queue-auto"><span>Avanzamento automatico</span><input id="timing-auto-next" type="checkbox"></label>
+              <label class="queue-auto"><span>Avanzamento automatico all’inizio dell’outro</span><input id="timing-auto-next" type="checkbox"></label>
               <label class="queue-auto"><span>Cerca i tempi mancanti su AniSkip</span><input id="use-aniskip" type="checkbox"></label>
               <p id="timing-info"></p>
               <fieldset>
                 <legend>Tempi per questa serie</legend>
-                <p>Valgono per puntate di durata simile quando mancano i tempi. Scrivi minuti e secondi o premi “Qui”. Per i titoli indica quanto manca alla fine quando iniziano.</p>
+                <p>Se mancano i tempi, scrivi minuti e secondi o premi “Qui”. Valgono per puntate di durata simile. Indica la fine dell’outro se dopo la sigla c’è un’altra scena.</p>
                 <div><label for="intro-start">Inizio intro o recap</label><input id="intro-start" placeholder="0:00" maxlength="6" autocomplete="off"><button type="button" class="action-btn" data-time="intro-start" aria-label="Qui inizia l’intro o il recap">Qui</button></div>
                 <div><label for="intro-end">Fine intro o recap</label><input id="intro-end" placeholder="Auto" maxlength="6" autocomplete="off"><button type="button" class="action-btn" data-time="intro-end" aria-label="Qui finisce l’intro o il recap">Qui</button></div>
-                <div><label for="credits-length">Dai titoli alla fine</label><input id="credits-length" placeholder="Auto" maxlength="6" autocomplete="off"><button type="button" class="action-btn" data-time="credits-length" aria-label="Qui iniziano i titoli di coda">Qui</button></div>
+                <div><label for="outro-start">Inizio outro</label><input id="outro-start" placeholder="Auto" maxlength="6" autocomplete="off"><button type="button" class="action-btn" data-time="outro-start" aria-label="Qui inizia l’outro">Qui</button></div>
+                <div><label for="outro-end">Fine outro (facoltativa)</label><input id="outro-end" placeholder="Auto" maxlength="6" autocomplete="off"><button type="button" class="action-btn" data-time="outro-end" aria-label="Qui finisce l’outro">Qui</button></div>
               </fieldset>
               <p id="timing-error" role="alert"></p>
               <footer>

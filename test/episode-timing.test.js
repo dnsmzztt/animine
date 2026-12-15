@@ -45,8 +45,8 @@ test('i tempi personalizzati completano quelli mancanti solo su puntate di durat
   assert.ok(Number.isNaN(parseTime('2:67')));
 });
 
-test('il conto parte ai titoli e si arresta in pausa, durante la ricerca e con Resta', () => {
-  const settings = { duration: 1430, rate: 1, credits: { start: 1300 }, enabled: true };
+test('il conto parte all’inizio dell’outro e si arresta in pausa, durante la ricerca e con Resta', () => {
+  const settings = { duration: 1430, rate: 1, outro: { start: 1300, end: 1430 }, enabled: true };
   const update = (previous, time, options) => countdown(previous, { ...settings, time, ...options });
   assert.equal(update(null, 1299), null);
   const start = update(null, 1300);
@@ -62,6 +62,33 @@ test('il conto parte ai titoli e si arresta in pausa, durante la ricerca e con R
   assert.equal(update(null, 1370).left, delay);
   assert.equal(update(null, 1428).left, 2);
   assert.equal(update(null, 1428, { rate: 2 }).left, 1);
+});
+
+test('il timer resta nell’outro anche se si salta alla scena successiva o si riavvolge', () => {
+  const outro = { type: 'ed', start: 1250.5, end: 1340.5 };
+  const update = (previous, time) => countdown(previous, { time, duration: 1430, rate: 1, outro, enabled: true });
+  assert.equal(update(null, 1250), null);
+  const first = update(null, 1250.5);
+  assert.equal(first.left, 8);
+  assert.equal(update(first, 1258.5).left, 0);
+  const nearEnd = update(null, 1337);
+  assert.equal(update(nearEnd, 1340.5), null);
+  assert.equal(update(first, 1355), null);
+  assert.equal(update(null, 1429), null);
+  assert.equal(update(nearEnd, 1270).left, 8);
+});
+
+test('i tempi manuali dell’outro conservano la scena finale e rispettano i marcatori della puntata', () => {
+  const saved = { duration: 1420, outro: { start: 1250, end: 1340 } };
+  const custom = { type: 'ed', start: 1250, end: 1340, source: 'custom' };
+  assert.deepEqual(segments(1430, [], [], saved), [custom]);
+  assert.deepEqual(segments(1430, [], [], { ...saved, outro: { start: 1250 } }), [{ ...custom, end: 1430 }]);
+  const native = { type: 'ed', start: 1260, end: 1350 };
+  const community = { type: 'ed', start: 1300, end: 1390 };
+  assert.deepEqual(segments(1430, [native], [community], saved), [{ ...native, source: 'native' }]);
+  assert.deepEqual(segments(1430, [], [community], saved), [{ ...community, source: 'community' }]);
+  assert.deepEqual(segments(1430, [], [], { ...saved, outro: { start: 1300, end: 1290 } }), []);
+  assert.deepEqual(segments(700, [], [], saved), []);
 });
 
 test('senza un marcatore il conto si conclude solo all’ultimo fotogramma', () => {

@@ -660,6 +660,7 @@ function initGlobalSearch() {
     input.select();
   };
   $('#search-open').onclick = open;
+  if (navigator.platform.startsWith('Mac')) $('#search-open').title = 'Cerca un anime (⌘F)';
   $('#search-close').onclick = () => dialog.close();
   $('#search-retry').onclick = () => doSearch(searchQuery);
   document.addEventListener('keydown', event => {

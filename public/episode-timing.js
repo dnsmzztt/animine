@@ -16,6 +16,13 @@ const EpisodeTiming = (() => {
     return saved && Math.abs(duration - saved.duration) <= Math.min(60, duration * 0.06);
   }
 
+  function savedOutro(duration, saved) {
+    if (saved?.outro) return saved.outro;
+    // Le versioni precedenti salvavano i secondi dall'inizio della sigla alla fine del video.
+    if (saved?.credits) return { start: duration - saved.credits };
+    return {};
+  }
+
   function segments(duration, native, community, saved) {
     if (!Number.isFinite(duration) || duration <= 0) return [];
     const result = [];
@@ -33,27 +40,29 @@ const EpisodeTiming = (() => {
       if (saved.end) {
         add({ type: 'op', start: saved.start, end: saved.end }, 'custom');
       }
-      if (saved.credits) add({ type: 'ed', start: duration - saved.credits, end: duration }, 'custom');
+      const { start, end } = savedOutro(duration, saved);
+      if (start != null) add({ type: 'ed', start, end: end ?? duration }, 'custom');
     }
     return result.sort((a, b) => a.start - b.start);
   }
 
   // Usa il tempo realmente riprodotto. Pausa e buffering non consumano il conto
   // alla rovescia e una ricerca nel video non equivale a tempo di visione.
-  function countdown(previous, { time, duration, rate, credits, enabled, seeking }) {
+  function countdown(previous, { time, duration, rate, outro, enabled, seeking }) {
     if (!enabled || seeking || !Number.isFinite(duration) || duration <= 0) return null;
     const remaining = Math.max(0, (duration - time) / rate);
-    if (!credits) {
-      // Senza titoli verificati non anticipare nemmeno di un fotogramma il finale.
+    if (!outro) {
+      // Senza una sigla verificata non anticipare il finale.
       return remaining > delay ? null : { left: remaining, time };
     }
-    if (time < credits.start) return null;
-    const elapsed = previous && previous.start === credits.start && time >= previous.time
+    // Una scena dopo la sigla non deve avviare né completare il conto.
+    if (time < outro.start || time >= outro.end) return null;
+    const elapsed = previous && previous.start === outro.start && time >= previous.time
       ? previous.elapsed + (time - previous.time) / rate : 0;
-    return { start: credits.start, time, elapsed, left: Math.max(0, Math.min(remaining, delay - elapsed)) };
+    return { start: outro.start, time, elapsed, left: Math.max(0, Math.min(remaining, delay - elapsed)) };
   }
 
-  return { delay, parseTime, matchesDuration, segments, countdown };
+  return { delay, parseTime, matchesDuration, savedOutro, segments, countdown };
 })();
 
 if (typeof module !== 'undefined') module.exports = EpisodeTiming;

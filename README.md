@@ -1,12 +1,28 @@
 # AniMine
 
+## Desktop macOS
+
+Su un Mac con chip Apple Silicon e macOS 13 o successivo, scarica lo ZIP **macOS-arm64** dalla [release di AniMine](https://github.com/dnsmzztt/animine/releases/latest), estrailo e trascina `AniMine.app` in Applicazioni. Il pacchetto ha una firma ad hoc e non è notarizzato da Apple. macOS potrebbe bloccarne l'apertura. Puoi anche creare l'app dai sorgenti seguendo i passaggi qui sotto.
+
+L'app include Electron e non richiede Node.js per l'uso. Premi **⌘F** per cercare un titolo. Alla chiusura dell'ultima finestra AniMine salva i progressi ed esce, liberando la porta locale `127.0.0.1:18787`.
+
+Per creare la build su un Mac con macOS 13 o successivo, installa gli strumenti da riga di comando di Xcode e Node.js 22.12 o successivo con npm. Dal terminale nella cartella del progetto esegui
+
+```sh
+npm ci
+npm run build:mac
+open dist/AniMine.app
+```
+
+La build locale usa l'architettura del runtime Electron scaricato sul Mac. I preferiti e i progressi si trovano in `~/Library/Application Support/AniMine/library`, fuori dall'app.
+
 ## Desktop Windows
 
 Scarica lo ZIP per Windows dalla [release di AniMine](https://github.com/dnsmzztt/animine/releases/latest), estrai tutta la cartella e apri `AniMine.exe`. L’app include il proprio runtime e gestisce il servizio su `127.0.0.1:18787` per tutta la durata della finestra.
 
-## Sviluppare su un altro PC
+## Sviluppare su Windows e macOS
 
-Su Windows installa Git e Node.js 22.12 o successivo con npm. Apri un terminale nella cartella in cui vuoi tenere il progetto ed esegui:
+Installa Git e Node.js 22.12 o successivo con npm. Apri un terminale nella cartella in cui vuoi tenere il progetto ed esegui
 
 ```powershell
 git clone https://github.com/dnsmzztt/animine.git
@@ -19,10 +35,9 @@ Il frontend è in `public/`, le integrazioni delle fonti in `sources.js` e `sour
 
 Per riprendere su un PC dove hai già clonato il progetto, salva e pubblica prima le modifiche dal PC su cui hai lavorato. Nell’altro clone esegui `git pull --ff-only` con la copia di lavoro pulita, poi `npm ci` se sono cambiate le dipendenze.
 
-Per verificare le modifiche e costruire la versione distribuibile:
+Per verificare le modifiche esegui `npm test` su entrambi i sistemi. Puoi creare la versione Windows anche da macOS. In questo caso il comando scarica e verifica il runtime Windows x64 senza sostituire quello per Mac.
 
 ```powershell
-npm test
 npm run build:windows
 ```
 
@@ -48,11 +63,11 @@ Sul desktop trovi l’elenco degli episodi accanto al video. Sul telefono in ver
 
 Durante la riproduzione, **Salta recap** e **Salta intro** restano visibili nel tratto corrispondente anche quando scompare la barra del player. Per saltarli automaticamente, apri **Sigle e recap** dal pannello Episodi o in alto a destra a schermo intero e attiva **Salta intro e recap in automatico**.
 
-Con **Avanzamento automatico** attivo, ai titoli di coda parte un conto alla rovescia di 8 secondi. Premi **Prossima puntata** per passare subito alla successiva oppure **Resta** per guardare anche le scene dopo i titoli. La pausa ferma il conto. Senza un orario per i titoli, il conto termina alla fine del video. Sull’ultima puntata puoi saltare i titoli se ne conosciamo la durata.
+Con **Avanzamento automatico** attivo, all’inizio dell’outro parte un conto alla rovescia di 8 secondi. Premi **Prossima puntata** per passare subito alla successiva oppure **Resta** per guardare anche le scene dopo la sigla. La pausa ferma il conto. Se vai oltre la fine dell’outro, il timer scompare e la riproduzione continua fino alla fine della puntata. Se la sigla non è identificata, il conto parte negli ultimi 8 secondi del video. Sull’ultima puntata **Salta outro** porta alla fine della sigla.
 
 AniMine usa prima i tempi dell’episodio forniti dalla fonte. Per cercare quelli mancanti su [AniSkip](https://api.aniskip.com/docs) invia l’ID MyAnimeList della serie, il numero dell’episodio e la durata del video. Puoi disattivare la ricerca in **Sigle e recap**. Se manca il tempo dell’intro puoi avanzare manualmente di 90 secondi con **Salta intro · +1:30**.
 
-Per una serie senza tempi precisi puoi indicare l’inizio e la fine dell’intro o del recap e il tempo che resta dall’inizio dei titoli alla fine del video. Scrivi ad esempio `1:30` oppure usa **Qui** nel punto desiderato. AniMine salva questi tempi sul dispositivo e li usa solo per completare quelli mancanti in puntate della stessa edizione con durata simile.
+Per una serie senza tempi precisi puoi indicare l’inizio e la fine dell’intro o del recap e dell’outro in **Sigle e recap**. Inserisci il minuto e il secondo della puntata oppure usa **Qui** nel punto desiderato. Ad esempio, se la sigla va da `21:00` a `22:30` e poi la storia continua, inserisci entrambi i tempi. Se la sigla arriva fino alla fine del video basta **Inizio outro**. AniMine salva questi tempi sul dispositivo e li usa solo per completare quelli mancanti in puntate della stessa edizione con durata simile.
 
 ## Verifica dei progressi
 

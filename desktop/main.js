@@ -1,14 +1,14 @@
 'use strict';
 
-const { app, BrowserWindow, dialog } = require('electron');
+const { app, BrowserWindow, dialog, Menu } = require('electron');
 const os = require('node:os');
 const path = require('node:path');
 
+const windows = process.platform === 'win32';
 app.setName('AniMine');
-app.setAppUserModelId('it.animine.desktop');
+if (windows) app.setAppUserModelId('it.animine.desktop');
 let mainWindow;
 let server;
-const windows = process.platform === 'win32';
 const windows11 = windows && Number(os.release().split('.')[2]) >= 22000;
 const windowBackground = '#0b0d14';
 
@@ -39,20 +39,29 @@ async function openLibrary() {
     server.listen(18787, '127.0.0.1', resolve);
   });
   const origin = 'http://127.0.0.1:18787';
+  if (process.platform === 'darwin') {
+    Menu.setApplicationMenu(Menu.buildFromTemplate([
+      { role: 'appMenu' },
+      { label: 'File', submenu: [{ role: 'close' }] },
+      { role: 'editMenu' },
+      { label: 'Vista', submenu: [{ role: 'togglefullscreen' }] },
+      { role: 'windowMenu' },
+    ]));
+  }
   mainWindow = new BrowserWindow({
     title: 'AniMine', width: 1340, height: 850, minWidth: 360, minHeight: 320,
-    titleBarStyle: 'hidden', roundedCorners: true, show: false,
-    // La trasparenza disattiva il frame nativo di Windows e lascia i pulsanti sopra il video in fullscreen.
-    ...(windows && { frame: false, thickFrame: true }),
-    titleBarOverlay: { color: windowBackground, symbolColor: '#abb3c6', height: 36 },
-    backgroundColor: windowBackground, autoHideMenuBar: true,
-    icon: path.join(__dirname, 'AniMine.ico'),
+    show: false, backgroundColor: windowBackground,
+    ...(windows && {
+      titleBarStyle: 'hidden', roundedCorners: true, frame: false, thickFrame: true,
+      titleBarOverlay: { color: windowBackground, symbolColor: '#abb3c6', height: 36 },
+      autoHideMenuBar: true, icon: path.join(__dirname, 'AniMine.ico'),
+    }),
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false,
       preload: path.join(__dirname, 'preload.js') },
   });
   if (windows11) syncWindowCorners(mainWindow);
   mainWindow.once('ready-to-show', () => mainWindow.show());
-  mainWindow.removeMenu();
+  if (windows) mainWindow.removeMenu();
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   mainWindow.webContents.on('will-navigate', (event, url) => {
     if (new URL(url).origin !== origin) event.preventDefault();
