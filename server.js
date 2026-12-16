@@ -46,6 +46,20 @@ function validEpisode(animeKey, epNumber) {
     (Number.isFinite(epNumber) || (typeof epNumber === 'string' && epNumber.trim() !== ''));
 }
 
+function validProgress(body) {
+  const { animeKey, epNumber, position, duration, completed, updatedAt, next } = body || {};
+  return validEpisode(animeKey, epNumber) && Number.isFinite(position) && Number.isFinite(duration) &&
+    position >= 0 && duration >= position &&
+    (completed === undefined || typeof completed === 'boolean') &&
+    (updatedAt === undefined || Number.isSafeInteger(updatedAt)) &&
+    (next === undefined || next === null || (typeof next === 'string' && next.length <= 24));
+}
+
+// Le operazioni che cancellano o sostituiscono dati accettano solo richieste dalla pagina di AniMine.
+function sameOrigin(req, url) {
+  return req.headers.origin === url.origin && req.headers['content-type'] === 'application/json';
+}
+
 const server = http.createServer(async (req, res) => {
   let url;
   try { url = new URL(req.url, `http://${req.headers.host}`); }
@@ -203,16 +217,11 @@ const server = http.createServer(async (req, res) => {
 
     if (route === '/api/progress' && req.method === 'POST') {
       const body = await readBody(req);
-      const { animeKey, epNumber, position, duration, completed, updatedAt, series } = body;
-      if (!validEpisode(animeKey, epNumber) || !Number.isFinite(position) ||
-          !Number.isFinite(duration) || position < 0 || duration < position ||
-          (completed !== undefined && typeof completed !== 'boolean') ||
-          (updatedAt !== undefined && !Number.isSafeInteger(updatedAt))) {
-        return sendJson(res, 400, { error: 'Progresso non valido' });
-      }
+      if (!validProgress(body)) return sendJson(res, 400, { error: 'Progresso non valido' });
+      const { animeKey, epNumber, position, duration, completed, updatedAt, series, next } = body;
       const minimal = req.headers.prefer === 'return=minimal';
       const all = store.setProgress(animeKey, epNumber, position, duration,
-        completed === true || (completed === undefined && duration === 0 && position === 0), updatedAt, series, minimal);
+        completed === true || (completed === undefined && duration === 0 && position === 0), updatedAt, series, minimal, next);
       if (minimal) {
         res.writeHead(204, { 'Preference-Applied': 'return=minimal' });
         return res.end();
@@ -225,6 +234,58 @@ const server = http.createServer(async (req, res) => {
       if (!validEpisode(body.animeKey, body.epNumber)) return sendJson(res, 400, { error: 'Progresso non valido' });
       const all = store.clearProgress(body.animeKey, body.epNumber);
       return sendJson(res, 200, { progress: all });
+    }
+
+    if (route === '/api/progress/batch' && req.method === 'POST') {
+      const { records } = await readBody(req);
+      if (!Array.isArray(records) || !records.length || records.length > 5000 || !records.every(validProgress)) {
+        return sendJson(res, 400, { error: 'Progressi non validi' });
+      }
+      return sendJson(res, 200, { progress: store.setProgressBatch(records.map(record => ({
+        ...record, epNumber: String(record.epNumber), completed: record.completed === true,
+      }))) });
+    }
+
+    if (route === '/api/progress/remove' && req.method === 'POST') {
+      const { keys } = await readBody(req);
+      if (!Array.isArray(keys) || keys.length > 5000 || !keys.every(key => typeof key === 'string' && key.length <= 300)) {
+        return sendJson(res, 400, { error: 'Elenco non valido' });
+      }
+      return sendJson(res, 200, { progress: store.removeProgress(keys) });
+    }
+
+    if (route === '/api/progress/clear-all' && req.method === 'POST') {
+      if (!sameOrigin(req, url)) return sendJson(res, 403, { error: 'Operazione disponibile da AniMine.' });
+      return sendJson(res, 200, { progress: store.clearAllProgress() });
+    }
+
+    if (route === '/api/hidden' && req.method === 'GET') {
+      return sendJson(res, 200, { hidden: store.getHidden() });
+    }
+
+    if (route === '/api/hidden' && req.method === 'POST') {
+      const { animeKey, hidden, at } = await readBody(req);
+      if (typeof animeKey !== 'string' || !animeKey.trim() || animeKey.length > 300 || typeof hidden !== 'boolean' ||
+          (at !== undefined && !Number.isSafeInteger(at))) {
+        return sendJson(res, 400, { error: 'Richiesta non valida' });
+      }
+      return sendJson(res, 200, { hidden: store.setHidden(animeKey, hidden, at) });
+    }
+
+    if (route === '/api/backup' && req.method === 'GET') {
+      const body = JSON.stringify(store.exportBackup(), null, 1);
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Content-Disposition': `attachment; filename="animine-backup-${new Date().toISOString().slice(0, 10)}.json"`,
+        'Cache-Control': 'no-store',
+      });
+      return res.end(body);
+    }
+
+    if (route === '/api/backup' && req.method === 'POST') {
+      if (!sameOrigin(req, url)) return sendJson(res, 403, { error: 'Importazione disponibile da AniMine.' });
+      try { return sendJson(res, 200, store.importBackup(await readBody(req))); }
+      catch (error) { return sendJson(res, error.statusCode || 400, { error: error.message }); }
     }
 
     // ---------------- static ----------------

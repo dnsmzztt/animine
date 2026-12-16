@@ -74,11 +74,19 @@ Con Node installato, esegui `node server.js` e apri [AniMine in locale](http://l
 
 In Home, **Ultime uscite → Vedi tutte** apre gli episodi della fonte selezionata. Su AnimeUnity puoi caricare le pagine precedenti con **Carica altre uscite**. Su AnimeSaturn trovi gli episodi del feed RSS. Seleziona una copertina per aprire la puntata nell’edizione indicata. **Aggiorna** ricarica le uscite più recenti.
 
-**Continua a guardare** raccoglie in Home le serie di entrambe le fonti con l’ultima puntata lasciata a metà. Seleziona una scheda per riprendere dal punto salvato. Per i salvataggi più vecchi, AniMine recupera il titolo dai preferiti o dal catalogo in Home. Le altre serie compaiono dopo la prossima visione.
+**Continua a guardare** raccoglie in Home le serie di entrambe le fonti con l’ultima puntata lasciata a metà. Quando finisci una puntata, la scheda passa da sola alla successiva con l’etichetta **Prossimo**. La serie esce dalla riga solo quando l’hai completata. Passando sopra una scheda puoi segnare la puntata come vista oppure toglierla dalla riga. In entrambi i casi l’avviso offre **Annulla**. Una serie tolta ricompare se la guardi di nuovo. Per i salvataggi più vecchi, AniMine recupera il titolo dai preferiti o dal catalogo in Home.
+
+AniMine distingue sempre due tipi di progresso. Il progresso dell’episodio è una linea rossa sotto l’immagine, accompagnata dai minuti che mancano alla fine. Il progresso della serie è una barra viola con un segmento per episodio, accompagnata dalla percentuale. La percentuale si riferisce quindi sempre alla serie.
+
+Nella pagina di una serie, il pulsante ⋯ accanto a un episodio, o il clic destro, permette di segnarlo come visto o da vedere e di segnare come visti tutti gli episodi fino a quello.
+
+La **Cronologia** raggruppa per giorno le serie che hai guardato, con gli episodi visti e il completamento della serie. Puoi cercare una serie e filtrare quelle in corso o completate. In alto trovi il tempo di visione e gli episodi degli ultimi 7 giorni, oltre alle serie completate. Dal menu ⋯ puoi esportare un backup di preferiti e progressi, importarlo su un altro computer o cancellare la cronologia. L’importazione unisce i dati e mantiene, per ogni episodio, il progresso più recente.
+
+Quando una serie nei preferiti ha un episodio nuovo, su **Preferiti** compare un pallino rosso e la scheda mostra il numero dell’episodio. L’app desktop invia anche una notifica di sistema. AniMine controlla le ultime uscite della fonte attiva ogni 30 minuti.
 
 Nelle serie con più di 24 voci, digita il numero in **Vai all’episodio**. Premi Invio per raggiungere la puntata e ancora Invio per riprodurla. Puoi indicare anche una puntata speciale come `4,5` o un numero incluso in un episodio doppio.
 
-Nella libreria puoi spostare il focus con le frecce e aprire un titolo con Invio. Nel player, con il focus sul video, le frecce orizzontali spostano la riproduzione di dieci secondi. La freccia verso il basso raggiunge i controlli. Spazio e K comandano la riproduzione, M l’audio e F il fullscreen. Esc torna alla serie.
+Nella libreria puoi spostare il focus con le frecce e aprire un titolo con Invio. Nel player, con il focus sul video, le frecce orizzontali spostano la riproduzione di dieci secondi. La freccia verso il basso raggiunge i controlli. Spazio e K comandano la riproduzione, M l’audio e F il fullscreen. S salta l’intro quando compare il pulsante e N passa all’episodio successivo. Esc torna alla serie. Premi `?` per vedere tutte le scorciatoie.
 
 Sul desktop trovi l’elenco degli episodi accanto al video. Sul telefono in verticale è sotto il player. Ogni riga indica se una puntata è in visione, è stata completata o ha un punto di ripresa. Puoi regolare la velocità dalla barra video e l’avanzamento automatico dal pannello Episodi.
 
@@ -93,5 +101,7 @@ AniMine usa prima i tempi dell’episodio forniti dalla fonte. Per cercare quell
 Per una serie senza tempi precisi puoi indicare l’inizio e la fine dell’intro o del recap e dell’outro in **Sigle e recap**. Inserisci il minuto e il secondo della puntata oppure usa **Qui** nel punto desiderato. Ad esempio, se la sigla va da `21:00` a `22:30` e poi la storia continua, inserisci entrambi i tempi. Se la sigla arriva fino alla fine del video basta **Inizio outro**. AniMine salva questi tempi sul dispositivo e li usa solo per completare quelli mancanti in puntate della stessa edizione con durata simile.
 
 ## Verifica dei progressi
+
+Le icone vengono da [Tabler Icons](https://tabler.io/icons) (licenza MIT). Dopo aver aggiunto un nome in `scripts/build-icons.js`, esegui `npm run icons` per rigenerare `public/icons.svg`.
 
 Esegui `npm test` per verificare anche la selezione dei tempi delle sigle e il conto alla rovescia, oltre ai feed delle uscite, ai domini delle fonti, alla lettura dei dati precedenti e all’ordine dei salvataggi.

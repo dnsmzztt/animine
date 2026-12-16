@@ -11,11 +11,6 @@
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<svg aria-hidden="true" width="0" height="0" style="position:absolute">
-  <symbol id="icon-back" viewBox="0 0 24 24">
-    <path d="M20 12H4m7-7-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-  </symbol>
-</svg>
 <div class="window-titlebar" aria-hidden="true">
   <div class="window-drag-area"></div>
 </div>
@@ -26,18 +21,19 @@
       <img src="/logo-wide.png" alt="AniMine" draggable="false">
     </picture>
     <nav id="nav" aria-label="Navigazione principale">
-      <button class="nav-item active" data-view="home"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V21h-6v-7H9v7H3z"/></svg> Home</button>
-      <button class="nav-item" data-view="watchlist"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 5.5a5 5 0 0 0-7.1 0L12 7l-1.4-1.5a5 5 0 1 0-7.1 7.1L12 21l8.5-8.4a5 5 0 0 0 0-7.1z"/></svg> Preferiti</button>
-      <button class="nav-item" data-view="top"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 2.8 5.7 6.3.9-4.5 4.4 1 6.3-5.6-3-5.6 3 1-6.3L3 9.6l6.2-.9z"/></svg> Top anime</button>
+      <button class="nav-item active" data-view="home"><svg class="ico" aria-hidden="true"><use href="/icons.svg#home"/></svg> Home</button>
+      <button class="nav-item" data-view="watchlist"><svg class="ico" aria-hidden="true"><use href="/icons.svg#heart"/></svg> Preferiti</button>
+      <button class="nav-item" data-view="top"><svg class="ico" aria-hidden="true"><use href="/icons.svg#star"/></svg> Top anime</button>
+      <button class="nav-item" data-view="history"><svg class="ico" aria-hidden="true"><use href="/icons.svg#history"/></svg> Cronologia</button>
     </nav>
     <div class="nav-tools">
-      <button id="search-open" aria-label="Cerca un anime" aria-haspopup="dialog" aria-controls="search-dialog" title="Cerca un anime (Ctrl+F)"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></svg></button>
+      <button id="search-open" aria-label="Cerca un anime" aria-haspopup="dialog" aria-controls="search-dialog" title="Cerca un anime (Ctrl+F)"><svg class="ico" aria-hidden="true"><use href="/icons.svg#search"/></svg></button>
       <button class="nav-item source-trigger" id="source-open" aria-haspopup="dialog" aria-controls="source-dialog">
-        <svg class="ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h15m-4-4 4 4-4 4M20 16H5m4-4-4 4 4 4"/></svg>
+        <svg class="ico" aria-hidden="true"><use href="/icons.svg#arrows-exchange"/></svg>
         Fonti
       </button>
       <button id="update-open" type="button" aria-label="Aggiornamenti di AniMine" title="Aggiornamenti di AniMine" aria-haspopup="dialog" aria-controls="update-dialog" hidden>
-        <svg class="ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
+        <svg class="ico" aria-hidden="true"><use href="/icons.svg#download"/></svg>
         <span>Aggiorna</span>
       </button>
     </div>
@@ -53,7 +49,7 @@
           <h1 id="hero-title">Caricamento…</h1>
           <div class="hero-meta" id="hero-meta"></div>
           <div class="hero-actions hidden">
-            <button class="btn primary" id="hero-play">▶ Guarda</button>
+            <button class="btn primary" id="hero-play"><svg class="ico" aria-hidden="true"><use href="/icons.svg#player-play-filled"/></svg>Guarda</button>
             <button class="btn ghost" id="hero-info">Dettagli</button>
           </div>
         </div>
@@ -81,15 +77,13 @@
 
     <section id="view-releases" class="view hidden">
       <button class="action-btn back-btn" id="releases-back" aria-label="Torna alla Home">
-        <svg aria-hidden="true"><use href="#icon-back"/></svg>Home
+        <svg class="ico" aria-hidden="true"><use href="/icons.svg#arrow-left"/></svg>Home
       </button>
       <div class="section">
         <div class="section-head">
           <h2 id="releases-title" tabindex="-1">Ultime uscite</h2>
           <button class="action-btn section-action" id="releases-refresh">
-            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/>
-            </svg>Aggiorna
+            <svg class="ico" aria-hidden="true"><use href="/icons.svg#refresh"/></svg>Aggiorna
           </button>
         </div>
         <p id="releases-source" class="muted"></p>
@@ -129,7 +123,7 @@
     <!-- DETAIL -->
     <section id="view-detail" class="view hidden">
       <button class="action-btn back-btn" id="btn-back">
-        <svg aria-hidden="true"><use href="#icon-back"/></svg>Indietro
+        <svg class="ico" aria-hidden="true"><use href="/icons.svg#arrow-left"/></svg>Indietro
       </button>
       <div id="detail-hero"></div>
       <div class="section">
@@ -150,10 +144,35 @@
       </div>
     </section>
 
+    <!-- CRONOLOGIA -->
+    <section id="view-history" class="view hidden">
+      <div class="section">
+        <div class="section-head history-head">
+          <h2 id="history-title" tabindex="-1">Cronologia</h2>
+          <div class="history-tools">
+            <label class="history-search">
+              <svg class="ico" aria-hidden="true"><use href="/icons.svg#search"/></svg>
+              <input id="history-query" type="search" placeholder="Cerca una serie" aria-label="Cerca nella cronologia" autocomplete="off">
+            </label>
+            <div class="history-filters" role="group" aria-label="Filtra la cronologia">
+              <button type="button" class="icon-btn" data-filter="all" aria-pressed="true" title="Tutte" aria-label="Tutte"><svg class="ico" aria-hidden="true"><use href="/icons.svg#list"/></svg></button>
+              <button type="button" class="icon-btn" data-filter="ongoing" aria-pressed="false" title="In corso" aria-label="In corso"><svg class="ico" aria-hidden="true"><use href="/icons.svg#progress"/></svg></button>
+              <button type="button" class="icon-btn" data-filter="done" aria-pressed="false" title="Completate" aria-label="Completate"><svg class="ico" aria-hidden="true"><use href="/icons.svg#checks"/></svg></button>
+            </div>
+            <button type="button" class="icon-btn" id="history-more" title="Altre azioni" aria-label="Altre azioni sulla cronologia" aria-haspopup="menu"><svg class="ico" aria-hidden="true"><use href="/icons.svg#dots"/></svg></button>
+          </div>
+        </div>
+        <div class="history-stats" id="history-stats"></div>
+        <div id="history-list"></div>
+        <p class="muted hidden" id="history-empty"></p>
+        <input type="file" id="backup-file" accept="application/json,.json" hidden>
+      </div>
+    </section>
+
     <!-- PLAYER -->
     <section id="view-player" class="view hidden">
       <header class="watch-header">
-        <button class="action-btn back-btn" id="btn-player-back" aria-label="Torna alla serie" title="Torna alla serie"><svg aria-hidden="true"><use href="#icon-back"/></svg></button>
+        <button class="action-btn back-btn" id="btn-player-back" aria-label="Torna alla serie" title="Torna alla serie"><svg class="ico" aria-hidden="true"><use href="/icons.svg#arrow-left"/></svg></button>
         <div class="watch-heading">
           <p id="queue-meta"></p>
           <h1 id="queue-title"></h1>
@@ -190,7 +209,7 @@
               <button class="episode-action" id="skip-intro" hidden>Salta intro</button>
               <button class="episode-action" id="stay-here" hidden>Resta</button>
               <button class="episode-action" id="nav-next" hidden>
-                <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor"><path d="M3 3v14l11-7zM15 3h2v14h-2z"/></svg>
+                <svg class="ico" aria-hidden="true"><use href="/icons.svg#player-track-next-filled"/></svg>
                 Prossima puntata<span id="next-seconds" aria-hidden="true"></span>
               </button>
             </div>
@@ -200,16 +219,16 @@
                 <div class="p-seek-progress" id="p-seek-progress"></div>
               </div>
               <div class="p-btnrow">
-                <button class="p-btn" id="p-play" title="Riproduci (spazio)" aria-label="Riproduci"><svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path id="p-play-icon" d="M8 5v14l11-7z"/></svg></button>
+                <button class="p-btn" id="p-play" title="Riproduci (spazio)" aria-label="Riproduci"><svg class="ico" aria-hidden="true"><use id="p-play-use" href="/icons.svg#player-play-filled"/></svg></button>
                 <div class="p-time" id="p-time">0:00 / 0:00</div>
                 <div class="p-spacer"></div>
                 <div class="p-vol">
-                  <button class="p-btn" id="p-mute" title="Disattiva audio (M)" aria-label="Disattiva audio"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H3v6h3l5 4V5z" fill="currentColor" stroke="none"/><path id="p-vol-on" d="M15.5 8.5a5 5 0 010 7M18.5 5.5a9 9 0 010 13"/><path id="p-vol-off" class="hidden" d="M16 9l6 6M22 9l-6 6"/></svg></button>
+                  <button class="p-btn" id="p-mute" title="Disattiva audio (M)" aria-label="Disattiva audio"><svg class="ico" aria-hidden="true"><use id="p-vol-on" href="/icons.svg#volume"/><use id="p-vol-off" class="hidden" href="/icons.svg#volume-3"/></svg></button>
                   <input type="range" id="p-volume" aria-label="Volume" min="0" max="100" value="100">
                 </div>
                 <details id="player-language" class="hidden">
                   <summary class="p-btn" aria-label="Lingua di riproduzione" title="Lingua di riproduzione">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-7l-5 3v-3H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"/><path d="M7 9h10M7 13h6"/></svg>
+                    <svg class="ico" aria-hidden="true"><use href="/icons.svg#message-language"/></svg>
                   </summary>
                   <div id="player-editions" role="group" aria-label="Lingua di riproduzione">
                     <button type="button" data-language="ita" aria-pressed="false">Audio italiano</button>
@@ -223,7 +242,8 @@
                     <option value="1.25">1,25×</option><option value="1.5">1,5×</option><option value="2">2×</option>
                   </select>
                 </label>
-                <button class="p-btn" id="p-fullscreen" title="Schermo intero (F)" aria-label="Schermo intero"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 00-2 2v3M16 3h3a2 2 0 012 2v3M8 21H5a2 2 0 01-2-2v-3M16 21h3a2 2 0 002-2v-3"/></svg></button>
+                <button class="p-btn" id="p-shortcuts" type="button" title="Scorciatoie (?)" aria-label="Scorciatoie da tastiera"><svg class="ico" aria-hidden="true"><use href="/icons.svg#keyboard"/></svg></button>
+                <button class="p-btn" id="p-fullscreen" title="Schermo intero (F)" aria-label="Schermo intero"><svg class="ico" aria-hidden="true"><use href="/icons.svg#maximize"/></svg></button>
               </div>
             </div>
           </div>
@@ -231,7 +251,7 @@
             <form id="timing-form">
               <header>
                 <h2 id="timing-heading">Sigle e recap</h2>
-                <button class="source-icon" type="button" id="timing-close" aria-label="Chiudi">×</button>
+                <button class="source-icon" type="button" id="timing-close" aria-label="Chiudi"><svg class="ico" aria-hidden="true"><use href="/icons.svg#x"/></svg></button>
               </header>
               <label class="queue-auto"><span>Salta intro e recap in automatico</span><input id="auto-intro" type="checkbox"></label>
               <label class="queue-auto"><span>Avanzamento automatico all’inizio dell’outro</span><input id="timing-auto-next" type="checkbox"></label>
@@ -268,11 +288,22 @@
     </main>
 </div>
 
+<div id="episode-menu" class="popover-menu" role="menu" aria-label="Azioni episodio" hidden></div>
+<div id="history-menu" class="popover-menu" role="menu" aria-label="Azioni sulla cronologia" hidden></div>
+
+<dialog id="shortcuts-dialog" aria-labelledby="shortcuts-heading">
+  <header>
+    <h2 id="shortcuts-heading"><svg class="ico" aria-hidden="true"><use href="/icons.svg#keyboard"/></svg>Scorciatoie</h2>
+    <button class="source-icon" type="button" id="shortcuts-close" aria-label="Chiudi scorciatoie"><svg class="ico" aria-hidden="true"><use href="/icons.svg#x"/></svg></button>
+  </header>
+  <dl id="shortcuts-list"></dl>
+</dialog>
+
 <dialog id="search-dialog" aria-label="Ricerca anime">
   <form id="search-form" role="search">
-    <svg class="ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></svg>
+    <svg class="ico" aria-hidden="true"><use href="/icons.svg#search"/></svg>
     <input id="gq" aria-label="Cerca un anime" type="search" placeholder="Cerca un anime…" autocomplete="off" enterkeyhint="search" autofocus>
-    <button id="search-close" type="button" aria-label="Chiudi ricerca">×</button>
+    <button id="search-close" type="button" aria-label="Chiudi ricerca"><svg class="ico" aria-hidden="true"><use href="/icons.svg#x"/></svg></button>
   </form>
   <div id="gq-results" class="gq-results hidden" role="region" aria-label="Suggerimenti"></div>
   <p class="search-hint"><kbd>Ctrl</kbd> + <kbd>F</kbd> per aprire la ricerca da qualsiasi pagina</p>
@@ -286,7 +317,7 @@
       <div id="update-version"></div>
     </div>
     <button id="update-close" class="source-icon" type="button" aria-label="Chiudi aggiornamenti">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      <svg class="ico" aria-hidden="true"><use href="/icons.svg#x"/></svg>
     </button>
   </header>
   <p id="update-status" role="status"></p>
@@ -302,26 +333,26 @@
 
 <dialog id="source-dialog" aria-labelledby="source-heading">
   <header class="source-heading">
-    <button class="source-icon" id="domain-back" aria-label="Torna alle fonti" hidden><svg aria-hidden="true"><use href="#icon-back"/></svg></button>
+    <button class="source-icon" id="domain-back" aria-label="Torna alle fonti" hidden><svg class="ico" aria-hidden="true"><use href="/icons.svg#arrow-left"/></svg></button>
     <h2 id="source-heading">Fonti del catalogo</h2>
-    <button class="source-icon" id="source-close" aria-label="Chiudi fonti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+    <button class="source-icon" id="source-close" aria-label="Chiudi fonti"><svg class="ico" aria-hidden="true"><use href="/icons.svg#x"/></svg></button>
   </header>
   <div id="source-list">
     <div class="source-row">
       <button class="source-choice" data-source="unity" aria-pressed="false">
-        <span class="source-mark unity"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 8 9-5 9 5-9 5-9-5Zm0 4 9 5 9-5M3 16l9 5 9-5"/></svg></span>
+        <span class="source-mark unity"><svg class="ico" aria-hidden="true"><use href="/icons.svg#stack-2"/></svg></span>
         <span class="source-identity"><strong>AnimeUnity</strong><small data-host="unity"></small></span>
-        <span class="source-tick" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg></span>
+        <span class="source-tick" aria-hidden="true"><svg class="ico" aria-hidden="true"><use href="/icons.svg#check"/></svg></span>
       </button>
-      <button class="source-icon" data-manage="unity" title="Gestisci dominio di AnimeUnity" aria-label="Gestisci dominio di AnimeUnity"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h3m5 0h8M4 17h8m5 0h3"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></svg></button>
+      <button class="source-icon" data-manage="unity" title="Gestisci dominio di AnimeUnity" aria-label="Gestisci dominio di AnimeUnity"><svg class="ico" aria-hidden="true"><use href="/icons.svg#adjustments-horizontal"/></svg></button>
     </div>
     <div class="source-row">
       <button class="source-choice" data-source="saturn" aria-pressed="false">
-        <span class="source-mark saturn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="6"/><ellipse cx="12" cy="12" rx="11" ry="3" transform="rotate(-32 12 12)"/></svg></span>
+        <span class="source-mark saturn"><svg class="ico" aria-hidden="true"><use href="/icons.svg#planet"/></svg></span>
         <span class="source-identity"><strong>AnimeSaturn</strong><small data-host="saturn"></small></span>
-        <span class="source-tick" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg></span>
+        <span class="source-tick" aria-hidden="true"><svg class="ico" aria-hidden="true"><use href="/icons.svg#check"/></svg></span>
       </button>
-      <button class="source-icon" data-manage="saturn" title="Gestisci dominio di AnimeSaturn" aria-label="Gestisci dominio di AnimeSaturn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h3m5 0h8M4 17h8m5 0h3"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></svg></button>
+      <button class="source-icon" data-manage="saturn" title="Gestisci dominio di AnimeSaturn" aria-label="Gestisci dominio di AnimeSaturn"><svg class="ico" aria-hidden="true"><use href="/icons.svg#adjustments-horizontal"/></svg></button>
     </div>
   </div>
   <form id="domain-form" hidden>
@@ -342,6 +373,7 @@
 <script src="/episode-timing.js"></script>
 <script src="/player-actions.js"></script>
 <script src="/app.js"></script>
+<script src="/app-library.js"></script>
 <script src="/app-updates.js"></script>
 </body>
 </html>

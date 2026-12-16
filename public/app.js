@@ -31,12 +31,91 @@ async function api(path, options) {
   return r.json();
 }
 
-function toast(msg) {
+// Icone Tabler dallo sprite generato da `npm run icons`.
+function icon(name, className = '') {
+  return `<svg class="ico${className ? ' ' + className : ''}" aria-hidden="true"><use href="/icons.svg#${name}"/></svg>`;
+}
+
+// Con `undo` l'avviso mostra un pulsante "Annulla" e resta visibile più a lungo.
+function toast(msg, undo) {
   const t = $('#toast');
   t.textContent = msg;
+  t.classList.toggle('actionable', !!undo);
+  if (undo) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'toast-action';
+    button.innerHTML = icon('arrow-back-up') + 'Annulla';
+    button.onclick = () => {
+      t.classList.add('hidden');
+      undo();
+    };
+    t.append(button);
+  }
   t.classList.remove('hidden');
   clearTimeout(t._timer);
-  t._timer = setTimeout(() => t.classList.add('hidden'), 2200);
+  t._timer = setTimeout(() => t.classList.add('hidden'), undo ? 6000 : 2200);
+}
+
+function minutesLeft(record) {
+  return Math.max(1, Math.ceil((record.duration - record.position) / 60)) + ' min';
+}
+
+function inProgress(record) {
+  return !!record && !record.completed && record.position >= 1 && record.position < record.duration;
+}
+
+// Progressi raggruppati per serie: chiave "fonte:id" → Map(numero episodio → record).
+function progressBySeries() {
+  const series = new Map();
+  for (const [key, record] of Object.entries(state.progress)) {
+    const parts = key.match(/^((unity|saturn):(.+)):([^:]+)$/);
+    if (!parts) continue;
+    if (!series.has(parts[1])) series.set(parts[1], new Map());
+    series.get(parts[1]).set(parts[4], record);
+  }
+  return series;
+}
+
+// Completamento della serie. Con l'elenco episodi è esatto; senza, usa il totale salvato
+// e colloca gli episodi numerati 1…N nella loro posizione.
+function seriesSummary(records, episodes) {
+  if (!records) return null;
+  // Il totale più recente: una serie in corso aggiunge episodi nel tempo.
+  const latestTotal = [...records.values()].filter(record => record.series?.total)
+    .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0]?.series.total;
+  const total = episodes?.length || latestTotal || 0;
+  if (!total) return null;
+  const states = new Array(total).fill(0);
+  if (episodes) {
+    episodes.forEach((ep, index) => { states[index] = segmentState(records.get(String(ep.number))); });
+  } else {
+    for (const [number, record] of records) {
+      const index = Number(number) - 1;
+      if (Number.isInteger(index) && index >= 0 && index < total) states[index] = segmentState(record);
+    }
+  }
+  const done = states.filter(value => value === 1).length;
+  return { total, done, states, pct: Math.round(100 * done / total) };
+}
+
+function segmentState(record) {
+  if (record?.completed) return 1;
+  return inProgress(record) && record.duration > 0 ? Math.min(0.99, record.position / record.duration) : 0;
+}
+
+// Barra a segmenti della serie: un segmento per episodio, sempre con la percentuale.
+function seriesBar(summary) {
+  if (!summary) return '';
+  const label = summary.done + ' di ' + summary.total + ' episodi visti';
+  const bar = summary.total > 40
+    ? `<i class="fill" style="width:${summary.pct}%"></i>`
+    : summary.states.map(value => value === 1 ? '<i class="done"></i>'
+      : value > 0 ? `<i class="part" style="--part:${Math.round(value * 100)}%"></i>` : '<i></i>').join('');
+  return `<div class="series-progress" title="${label}">
+    <div class="series-bar${summary.total > 40 ? ' continuous' : ''}" role="img" aria-label="${label}">${bar}</div>
+    <span class="series-pct">${summary.pct}%</span>
+  </div>`;
 }
 
 function fmtTime(s) {
@@ -88,13 +167,20 @@ function cardPoster(url) {
   return url ? `<img class="poster" src="${esc(url)}" alt="" loading="lazy">` : '<div class="noimg" aria-hidden="true"></div>';
 }
 
+// Episodio: linea rossa sull'immagine e minuti rimanenti, mai una percentuale.
 function updateEpisodeProgress(card) {
   const record = state.progress[card.dataset.progressKey];
-  const pct = record?.completed ? 100 : record?.duration > 0 ? Math.min(99, Math.round(100 * record.position / record.duration)) : 0;
+  const watching = inProgress(record);
   const badge = card.querySelector('.badge.ep');
-  badge.classList.toggle('hidden', pct === 0);
-  badge.textContent = record?.completed ? 'Visto' : pct + '%';
-  card.querySelector('.episode-progress').style.width = pct + '%';
+  badge.classList.toggle('hidden', !record?.completed && !watching);
+  badge.innerHTML = record?.completed ? icon('circle-check') + '<span class="sr-only">Visto</span>'
+    : watching ? icon('hourglass-low') + esc(minutesLeft(record)) : '';
+  card.querySelector('.episode-progress').style.width = (record?.completed ? 100
+    : watching ? 100 * record.position / record.duration : 0) + '%';
+}
+
+function favoriteLabel(faved) {
+  return icon(faved ? 'heart-filled' : 'heart') + (faved ? 'Nei preferiti' : 'Preferiti');
 }
 
 function sourceName(source) {
@@ -158,7 +244,7 @@ function animeCard(it) {
   card.className = 'card series-card';
   const favKey = seriesKey(it);
   const faved = state.watchlist.some((w) => w.key === favKey);
-  const score = it.score ? `<span class="badge score">★ ${it.score.toFixed(1)}</span>` : '';
+  const score = it.score ? `<span class="badge score">${icon('star-filled')}${it.score.toFixed(1)}</span>` : '';
   card.innerHTML = `
     <div class="poster-wrap">
       ${cardPoster(it.poster)}
@@ -166,7 +252,7 @@ function animeCard(it) {
         <div class="card-badges"><span class="badge ${it.source}">${sourceName(it.source).toUpperCase()}</span><span class="edition-badges">${editionBadges(it)}</span></div>
         ${score}
       </div>
-      <button class="fav-btn ${faved ? 'faved' : ''}" data-fav-key="${esc(favKey)}" aria-label="Preferiti · ${esc(it.title)}" aria-pressed="${faved}" title="Preferiti">${faved ? '♥' : '♡'}</button>
+      <button class="fav-btn ${faved ? 'faved' : ''}" data-fav-key="${esc(favKey)}" aria-label="Preferiti · ${esc(it.title)}" aria-pressed="${faved}" title="Preferiti">${icon(faved ? 'heart-filled' : 'heart')}</button>
     </div>
     ${cardCaption(it.title, seriesCounts(it), it.year)}`;
   if (!Number(it.episodes) || !it.editions?.length) loadVisibleCardFacts(card, it);
@@ -334,11 +420,11 @@ async function updateFavorite(it, key) {
     if (button.dataset.favKey !== key) continue;
     button.classList.toggle('faved', faved);
     button.setAttribute('aria-pressed', faved);
-    button.textContent = faved ? '♥' : '♡';
+    button.innerHTML = icon(faved ? 'heart-filled' : 'heart');
   }
   if (state.view === 'detail' && seriesKey(state.detail.item) === key && $('#detail-fav')) {
     $('#detail-fav').setAttribute('aria-pressed', faved);
-    $('#detail-fav').textContent = faved ? '♥ Nei preferiti' : '♡ Preferiti';
+    $('#detail-fav').innerHTML = favoriteLabel(faved);
   }
 }
 
@@ -358,6 +444,7 @@ function renderWatchlist() {
       editions: w.editions,
     };
     const card = animeCard(it);
+    markNewEpisode(card, w.key);
     grid.appendChild(card);
   }
 }
@@ -384,7 +471,11 @@ function saveProgress(p, completed = false) {
   if (before?.series && position === before.position && completed === before.completed &&
       before.series.preferredEdition === preferredEdition && !p.saveFailed) return p.pending;
   const updatedAt = Math.max(Date.now(), (before?.updatedAt || 0) + 1);
-  const record = { position, duration, completed, updatedAt, series: { title, slug, poster, preferredEdition } };
+  const record = { position, duration, completed, updatedAt,
+    series: { title, slug, poster, preferredEdition, total: p.epList.length } };
+  // L'episodio successivo permette a "Continua a guardare" di proporlo senza riaprire la serie.
+  const next = completed ? p.epList[p.idx + 1]?.number : null;
+  if (next != null) record.next = String(next);
   state.progress[key] = record;
   p.pending = api('/api/progress', {
     method: 'POST', headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' }, keepalive: true,
@@ -399,25 +490,43 @@ function saveProgress(p, completed = false) {
   return p.pending;
 }
 
+// Serie tolte da "Continua a guardare" (chiave → data): tornano se le guardi di nuovo dopo quella data.
+state.hidden = {};
+async function loadHidden() {
+  state.hidden = (await api('/api/hidden')).hidden || {};
+}
+
+// Una voce per serie: l'episodio iniziato oppure, se l'ultimo è finito, quello successivo.
+function resumeEntries() {
+  const entries = [];
+  for (const [animeKey, records] of progressBySeries()) {
+    let latest;
+    for (const [number, record] of records) {
+      if (!latest || (record.updatedAt || 0) >= (latest.record.updatedAt || 0)) latest = { number, record };
+    }
+    if ((state.hidden[animeKey] || 0) >= (latest.record.updatedAt || 0)) continue;
+    let { number, record } = latest;
+    let upNext = false;
+    if (!inProgress(record)) {
+      const next = record.completed && record.next;
+      if (!next || records.get(next)?.completed) continue;
+      number = next;
+      record = records.get(next);
+      upNext = !inProgress(record);
+    }
+    entries.push({ animeKey, number, record, upNext, records, latest: latest.record });
+  }
+  return entries.sort((a, b) => (b.latest.updatedAt || 0) - (a.latest.updatedAt || 0));
+}
+
 // I vecchi progressi hanno solo una chiave e un tempo. Recupera i titoli noti senza interrogare le fonti.
 const homeSeries = new Map();
 function renderResumeRow() {
-  const latest = new Map();
-  for (const [key, record] of Object.entries(state.progress)) {
-    const parts = key.match(/^((unity|saturn):(.+)):([^:]+)$/);
-    if (!parts) continue;
-    const [, animeKey, source, id, number] = parts;
-    const previous = latest.get(animeKey);
-    if (!previous || (record.updatedAt || 0) >= (previous.record.updatedAt || 0)) {
-      latest.set(animeKey, { animeKey, source, id, number, record });
-    }
-  }
   const favorites = new Map(state.watchlist.map(item => [item.key, item]));
   const cards = [];
-  const sorted = [...latest.values()].sort((a, b) => (b.record.updatedAt || 0) - (a.record.updatedAt || 0));
-  for (const { animeKey, source, id, number, record } of sorted) {
-    if (record.completed || record.position < 1 || record.position >= record.duration) continue;
-    const series = record.series || favorites.get(animeKey) || homeSeries.get(animeKey);
+  for (const { animeKey, number, record, upNext, records, latest } of resumeEntries()) {
+    const [, source, id] = animeKey.match(/^(unity|saturn):(.+)$/);
+    const series = latest.series || favorites.get(animeKey) || homeSeries.get(animeKey);
     const slug = series?.slug || series?.animeSlug;
     if (!series?.title || !slug) continue;
     const item = { source, slug, id: source === 'unity' ? id : null,
@@ -425,17 +534,35 @@ function renderResumeRow() {
     const card = document.createElement('div');
     card.className = 'card resume-card';
     card.dataset.resumeKey = animeKey;
-    const time = fmtTime(record.position);
-    const facts = [sourceName(source), editionLabels[item.preferredEdition]].filter(Boolean).join(' · ');
-    card.innerHTML = `${cardPoster(item.poster)}
+    const status = upNext ? `<span class="up-next">${icon('player-track-next-filled')}Prossimo</span>`
+      : `<span class="time-left">${icon('hourglass-low')}${esc(minutesLeft(record))}</span>`;
+    card.innerHTML = `<div class="resume-poster">${cardPoster(item.poster)}
+        ${upNext ? '' : `<div class="episode-progress" style="width:${100 * record.position / record.duration}%"></div>`}</div>
       <div class="meta">
-        <div class="card-extra">${facts}</div>
         <div class="title">${esc(item.title)}</div>
-        <div class="card-fact">Ep. ${esc(number)} · Riprendi da ${time}</div>
+        <div class="resume-facts"><span class="card-fact">Ep. ${esc(number)}</span>${status}</div>
+        ${seriesBar(seriesSummary(records))}
       </div>
-      <div class="episode-progress" aria-hidden="true"></div>`;
-    card.querySelector('.episode-progress').style.width = 100 * record.position / record.duration + '%';
-    cardAction(card, `${item.title} · Episodio ${number} · Riprendi da ${time} · ${facts}`, () => openDetail(item, number));
+      <div class="card-tools">
+        <button type="button" class="tool-btn" data-action="watched">${icon('check')}</button>
+        <button type="button" class="tool-btn" data-action="hide">${icon('x')}</button>
+      </div>`;
+    const tools = {
+      watched: ['Segna come visto', () => {
+        const total = latest.series?.total;
+        const following = /^\d+$/.test(number) && total && Number(number) < total ? String(Number(number) + 1) : null;
+        markEpisodes(animeKey, latest.series, [{ number, next: following }], true);
+      }],
+      hide: ['Rimuovi da Continua a guardare', () => hideSeries(animeKey, item.title)],
+    };
+    for (const button of card.querySelectorAll('.tool-btn')) {
+      const [label, action] = tools[button.dataset.action];
+      button.title = label;
+      button.setAttribute('aria-label', label + ' · ' + item.title);
+      button.onclick = action;
+    }
+    const facts = upNext ? 'Prossimo episodio' : 'Mancano ' + minutesLeft(record);
+    cardAction(card, `${item.title} · Episodio ${number} · ${facts}`, () => openDetail(item, number));
     cards.push(card);
   }
   const row = $('#resume-row');
@@ -444,6 +571,76 @@ function renderResumeRow() {
   row.replaceChildren(...cards);
   updateRowControls(row);
   if (activeKey) cards.find(card => card.dataset.resumeKey === activeKey)?.querySelector('button').focus({ preventScroll: true });
+}
+
+async function hideSeries(animeKey, title) {
+  try {
+    state.hidden = (await postJson('/api/hidden', { animeKey, hidden: true })).hidden;
+  } catch { return toast('Modifica non riuscita'); }
+  renderResumeRow();
+  toast(title + ' rimosso da Continua a guardare', async () => {
+    try {
+      state.hidden = (await postJson('/api/hidden', { animeKey, hidden: false })).hidden;
+      renderResumeRow();
+    } catch { toast('Ripristino non riuscito'); }
+  });
+}
+
+// Segna episodi come visti o da vedere in una sola scrittura, con la possibilità di annullare.
+async function markEpisodes(animeKey, series, episodes, completed) {
+  if (!episodes.length) return toast('Questi episodi sono già segnati come visti');
+  const keys = episodes.map(ep => animeKey + ':' + ep.number);
+  const before = keys.map(key => [key, state.progress[key]]);
+  const now = Date.now();
+  try {
+    if (completed) {
+      const records = episodes.map((ep, index) => {
+        const duration = state.progress[keys[index]]?.duration || 0;
+        const record = { animeKey, epNumber: String(ep.number), position: duration, duration, completed: true,
+          updatedAt: now + index };
+        if (series) record.series = series;
+        if (ep.next != null) record.next = String(ep.next);
+        return record;
+      });
+      state.progress = (await postJson('/api/progress/batch', { records })).progress;
+    } else {
+      state.progress = (await postJson('/api/progress/remove', { keys })).progress;
+    }
+  } catch { return toast('Modifica non riuscita'); }
+  refreshProgressViews();
+  const message = completed ? (episodes.length > 1 ? episodes.length + ' episodi segnati come visti' : 'Segnato come visto')
+    : 'Segnato come da vedere';
+  toast(message, () => restoreProgress(before));
+}
+
+async function restoreProgress(before) {
+  const now = Date.now();
+  const records = before.filter(([, record]) => record).map(([key, record], index) => {
+    const split = key.lastIndexOf(':');
+    return { ...record, animeKey: key.slice(0, split), epNumber: key.slice(split + 1), updatedAt: now + index };
+  });
+  const missing = before.filter(([, record]) => !record).map(([key]) => key);
+  try {
+    if (records.length) state.progress = (await postJson('/api/progress/batch', { records })).progress;
+    if (missing.length) state.progress = (await postJson('/api/progress/remove', { keys: missing })).progress;
+  } catch { return toast('Ripristino non riuscito'); }
+  refreshProgressViews();
+}
+
+function postJson(path, body) {
+  return api(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+}
+
+// Aggiorna le parti visibili che mostrano progressi dopo una modifica fatta fuori dal player.
+function refreshProgressViews() {
+  renderResumeRow();
+  for (const card of $$('[data-progress-key]')) updateEpisodeProgress(card);
+  if (state.view === 'detail' && state.detail?.episodes) {
+    updateDetailProgress();
+    renderEpisodes(state.detail.episodes);
+  }
+  if (state.player) renderPlayerQueue(state.player, null);
+  if (state.view === 'history') renderHistory();
 }
 
 // ---------------------------------------------------------------------------
@@ -473,6 +670,7 @@ async function loadHome() {
 
 function renderHome(d) {
   homeSeries.clear();
+  updateNewEpisodes(d);
   for (const item of [...(d.latestEpisodes || []), ...(d.calendar || [])]) homeSeries.set(progressKeyFor(item), item);
   for (const item of d.topAnime || []) {
     homeSeries.set(seriesKey(item), item);
@@ -884,8 +1082,8 @@ function renderDetail() {
   const faved = state.watchlist.some((w) => w.key === key);
 
   const status = { ongoing: 'In corso', finished: 'Conclusa', completed: 'Conclusa', upcoming: 'In arrivo' };
-  const facts = [meta?.year, meta?.type?.toUpperCase(), status[meta?.status] || meta?.status,
-    meta?.score ? '★ ' + meta.score.toFixed(1) : null].filter(Boolean);
+  const facts = [meta?.year, meta?.type?.toUpperCase(), status[meta?.status] || meta?.status].filter(Boolean).map(esc);
+  if (meta?.score) facts.push(`<span class="score-fact">${icon('star-filled')}${meta.score.toFixed(1)}</span>`);
   const plot = meta?.plot?.trim() || '';
   $('#detail-hero').innerHTML = `
     <div class="series-hero">
@@ -895,7 +1093,8 @@ function renderDetail() {
         <div class="series-heading-text">
           <span class="series-source">${sourceName(source)}</span>
           <h1>${esc(title)}</h1>
-          ${facts.length ? `<p class="series-facts">${facts.map(esc).join(' · ')}</p>` : ''}
+          ${facts.length ? `<p class="series-facts">${facts.join(' · ')}</p>` : ''}
+          <div id="detail-progress" hidden></div>
         </div>
       </div>
       ${source === 'unity' && item.editions?.length > 1 ? `<fieldset class="edition-picker">
@@ -905,7 +1104,7 @@ function renderDetail() {
       </fieldset>` : ''}
       <div class="series-actions">
         <button class="btn primary" id="detail-play">Guarda</button>
-        <button class="btn ghost" id="detail-fav" aria-pressed="${faved}">${faved ? '♥ Nei preferiti' : '♡ Preferiti'}</button>
+        <button class="btn ghost" id="detail-fav" aria-pressed="${faved}">${favoriteLabel(faved)}</button>
       </div>
     </div>
     ${plot || meta?.genres?.length ? `<div class="series-about">
@@ -955,6 +1154,13 @@ function renderDetail() {
     relSec.classList.add('hidden');
   }
 
+  updateDetailProgress();
+}
+
+// Completamento della serie e pulsante principale: si aggiornano anche quando segni episodi.
+function updateDetailProgress() {
+  const { item, episodes } = state.detail;
+  const key = seriesKey(item);
   const progressFor = ep => state.progress[key + ':' + ep.number];
   const recent = episodes.filter(ep => progressFor(ep)?.completed || progressFor(ep)?.position >= 1)
     .sort((a, b) => (progressFor(b).updatedAt || 0) - (progressFor(a).updatedAt || 0))[0];
@@ -963,8 +1169,20 @@ function renderDetail() {
     || episodes.find(ep => !progressFor(ep)?.completed) || episodes[0];
   const play = $('#detail-play');
   play.disabled = !next;
-  play.textContent = next ? (ongoing ? 'Riprendi' : 'Guarda') + ' · Ep. ' + next.number : 'Nessun episodio';
+  play.innerHTML = next ? icon('player-play-filled') + esc((ongoing ? 'Riprendi' : 'Guarda') + ' · Ep. ' + next.number)
+    : 'Nessun episodio';
   play.onclick = () => playEpisode(next);
+  const summary = seriesSummary(progressBySeries().get(key) || new Map(), episodes);
+  const box = $('#detail-progress');
+  box.hidden = !summary?.done && !summary?.states.some(Boolean);
+  box.innerHTML = box.hidden ? '' : seriesBar(summary) +
+    `<p class="series-count">${icon('checks')}${summary.done} di ${summary.total} episodi</p>`;
+}
+
+function detailSeries() {
+  const { item, meta, episodes } = state.detail;
+  return { title: meta?.title || item.title, slug: item.slug, poster: meta?.poster || item.poster,
+    preferredEdition: item.preferredEdition, total: episodes.length };
 }
 
 function findEpisode(episodes, value) {
@@ -978,25 +1196,118 @@ function findEpisode(episodes, value) {
   });
 }
 
+// Riga episodio con il suo menu (⋯ o clic destro). Il progresso dell'episodio è la linea rossa
+// in basso e i minuti rimanenti, come nel resto dell'app.
 function episodeRow(ep, animeKey, current = false) {
+  const item = document.createElement('div');
+  item.className = 'ep-item';
   const button = document.createElement('button');
   const record = state.progress[animeKey + ':' + ep.number];
-  const saved = record?.position >= 1 && !record.completed;
-  const status = current ? 'In visione' : record?.completed ? 'Visto' : saved ? 'Riprendi da ' + fmtTime(record.position) : '';
+  const watching = inProgress(record);
   const number = String(ep.number).padStart(2, '0');
   button.className = 'ep-cell';
   button.dataset.episode = ep.number;
   button.classList.toggle('watched', !!record?.completed);
   if (current) button.setAttribute('aria-current', 'true');
-  button.innerHTML = `<span class="episode-glyph" aria-hidden="true"></span>
-    <span class="episode-name">Episodio <strong>${esc(number)}</strong></span>
-    ${status ? `<span class="episode-status">${esc(status)}</span>` : ''}`;
-  if (saved && record.duration > 0) {
-    button.style.setProperty('--progress', Math.min(100, 100 * record.position / record.duration) + '%');
+  const glyph = current ? '' : record?.completed ? icon('check') : icon('player-play-filled');
+  const status = current ? '<span class="sr-only">In visione</span>'
+    : record?.completed ? '<span class="sr-only">Visto</span>'
+    : watching ? `<span class="episode-status">${icon('hourglass-low')}${esc(minutesLeft(record))}</span>` : '';
+  button.innerHTML = `<span class="episode-glyph" aria-hidden="true">${glyph}</span>
+    <span class="episode-name">Episodio <strong>${esc(number)}</strong></span>${status}`;
+  if (watching) {
+    button.style.setProperty('--progress', 100 * record.position / record.duration + '%');
     button.classList.add('in-progress');
   }
   button.onclick = () => current ? $('#player').focus() : playEpisode(ep);
-  return button;
+  const more = document.createElement('button');
+  more.type = 'button';
+  more.className = 'ep-more';
+  more.title = 'Altre azioni';
+  more.setAttribute('aria-label', 'Altre azioni · Episodio ' + ep.number);
+  more.setAttribute('aria-haspopup', 'menu');
+  more.innerHTML = icon('dots');
+  more.onclick = () => openEpisodeMenu(more, ep, animeKey);
+  item.addEventListener('contextmenu', event => {
+    event.preventDefault();
+    openEpisodeMenu(more, ep, animeKey, event);
+  });
+  item.append(button, more);
+  return item;
+}
+
+function openEpisodeMenu(anchor, ep, animeKey, pointer) {
+  const menu = $('#episode-menu');
+  const episodes = state.detail.episodes;
+  const index = episodes.indexOf(ep);
+  const record = state.progress[animeKey + ':' + ep.number];
+  const series = detailSeries();
+  const withNext = list => list.map(episode => ({ number: episode.number,
+    next: episodes[episodes.indexOf(episode) + 1]?.number }));
+  const actions = [
+    !record?.completed && ['circle-check', 'Segna come visto', () => markEpisodes(animeKey, series, withNext([ep]), true)],
+    index > 0 && ['checks', 'Segna visti fino a qui',
+      () => markEpisodes(animeKey, series, withNext(episodes.slice(0, index + 1).filter(e =>
+        !state.progress[animeKey + ':' + e.number]?.completed)), true)],
+    record && ['circle-dashed', 'Segna come da vedere', () => markEpisodes(animeKey, series, [ep], false)],
+  ].filter(Boolean);
+  showMenu(menu, anchor, actions, pointer);
+}
+
+// Menu a comparsa condiviso: azioni [icona, testo, funzione], aperto sotto il pulsante o nel punto del clic.
+function showMenu(menu, anchor, actions, pointer) {
+  closeMenus();
+  menu.replaceChildren(...actions.map(([name, label, action, danger]) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.setAttribute('role', 'menuitem');
+    if (danger) button.classList.add('danger');
+    button.innerHTML = icon(name) + esc(label);
+    button.onclick = () => { closeMenus(); action(); };
+    return button;
+  }));
+  menu.hidden = false;
+  menu.returnFocus = anchor;
+  anchor.setAttribute('aria-expanded', 'true');
+  const box = anchor.getBoundingClientRect();
+  const x = pointer ? pointer.clientX : box.right - menu.offsetWidth;
+  const y = pointer ? pointer.clientY : box.bottom + 4;
+  menu.style.left = Math.max(8, Math.min(x, innerWidth - menu.offsetWidth - 8)) + 'px';
+  menu.style.top = Math.max(8, Math.min(y, innerHeight - menu.offsetHeight - 8)) + 'px';
+  menu.querySelector('button').focus();
+}
+
+function closeMenus(restoreFocus = false) {
+  for (const menu of $$('.popover-menu:not([hidden])')) {
+    menu.hidden = true;
+    menu.returnFocus?.removeAttribute('aria-expanded');
+    if (restoreFocus && menu.returnFocus?.isConnected) menu.returnFocus.focus();
+  }
+}
+
+function initEpisodeMenu() {
+  document.addEventListener('pointerdown', event => {
+    if (!event.target.closest('.popover-menu')) closeMenus();
+  });
+  addEventListener('resize', () => closeMenus());
+  document.addEventListener('scroll', event => {
+    if (!event.target.closest?.('.popover-menu')) closeMenus();
+  }, true);
+  for (const menu of $$('.popover-menu')) {
+    menu.addEventListener('keydown', event => {
+      const items = [...menu.querySelectorAll('button')];
+      const index = items.indexOf(document.activeElement);
+      if (event.key === 'Escape' || event.key === 'Tab') {
+        event.preventDefault();
+        event.stopPropagation();
+        closeMenus(true);
+      } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        event.stopPropagation();
+        items[(index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
+      }
+    });
+  }
 }
 
 function renderEpisodes(eps) {
@@ -1297,8 +1608,7 @@ function onTimeUpdate() {
 }
 
 function setPlayIcon(playing) {
-  const icon = $('#p-play-icon');
-  if (icon) icon.setAttribute('d', playing ? 'M6 5h4v14H6zM14 5h4v14h-4z' : 'M8 5v14l11-7z');
+  $('#p-play-use').setAttribute('href', '/icons.svg#' + (playing ? 'player-pause-filled' : 'player-play-filled'));
   $('#p-play').title = playing ? 'Pausa (spazio)' : 'Riproduci (spazio)';
   $('#p-play').setAttribute('aria-label', playing ? 'Pausa' : 'Riproduci');
 }
@@ -1710,7 +2020,7 @@ function init() {
       return;
     }
     $('#episode-notice').textContent = '';
-    const button = $('#ep-grid').children[episodes.indexOf(episode)];
+    const button = $('#ep-grid').children[episodes.indexOf(episode)].querySelector('.ep-cell');
     button.focus({ preventScroll: true });
     button.scrollIntoView({ block: 'center' });
   };
@@ -1736,8 +2046,9 @@ function init() {
     b.addEventListener('click', () => {
       const v = b.dataset.view;
       if (v === 'home') loadHome();
-      else if (v === 'watchlist') { showView('watchlist'); renderWatchlist(); }
+      else if (v === 'watchlist') { showView('watchlist'); renderWatchlist(); acknowledgeNewEpisodes(); }
       else if (v === 'top') loadTop();
+      else if (v === 'history') openHistory();
     });
   });
 
@@ -1797,7 +2108,8 @@ function init() {
     $$('.ep-cell').find(cell => cell.dataset.episode === String(number))?.focus();
   });
 
-  Promise.allSettled([loadWatchlist(), loadProgress()]).then(results => {
+  initEpisodeMenu();
+  Promise.allSettled([loadWatchlist(), loadProgress(), loadHidden()]).then(results => {
     if (results.some(result => result.status === 'rejected')) toast('Dati locali non disponibili');
     if (state.view === 'home' && homeRequest === 0) loadHome();
     else if (state.view === 'watchlist') renderWatchlist();
