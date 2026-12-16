@@ -1,10 +1,11 @@
 'use strict';
 
-const { app, BrowserWindow, dialog, Menu } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu } = require('electron');
 const os = require('node:os');
 const path = require('node:path');
 
 const windows = process.platform === 'win32';
+const updatesEnabled = app.isPackaged && (windows || process.platform === 'darwin');
 app.setName('AniMine');
 if (windows) app.setAppUserModelId('it.animine.desktop');
 let mainWindow;
@@ -57,8 +58,10 @@ async function openLibrary() {
       autoHideMenuBar: true, icon: path.join(__dirname, 'AniMine.ico'),
     }),
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false,
+      additionalArguments: updatesEnabled ? ['--animine-updates'] : [],
       preload: path.join(__dirname, 'preload.js') },
   });
+  if (updatesEnabled) require('./updater').attachUpdater({ app, ipcMain, win: mainWindow, origin });
   if (windows11) syncWindowCorners(mainWindow);
   mainWindow.once('ready-to-show', () => mainWindow.show());
   if (windows) mainWindow.removeMenu();
@@ -78,6 +81,7 @@ async function openLibrary() {
       .finally(() => mainWindow.destroy());
   });
   await mainWindow.loadURL(origin);
+  if (updatesEnabled) require('./update-installer').confirmStartup(app.getVersion());
 }
 
 if (app.requestSingleInstanceLock()) {

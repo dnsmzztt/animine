@@ -1,0 +1,117 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { EventEmitter } = require('node:events');
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const { createUpdater, attachUpdater } = require('../desktop/updater');
+const { createInstaller } = require('../desktop/update-installer');
+
+const asset = { version: '0.6.0', url: 'https://example.test/never-sent' };
+const current = '0.5.0';
+
+test('impedisce di sostituire l’app se contiene la libreria personalizzata', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'animine-installer-'));
+  const old = process.env.ANIMINE_DATA_DIR;
+  t.after(() => {
+    if (old === undefined) delete process.env.ANIMINE_DATA_DIR;
+    else process.env.ANIMINE_DATA_DIR = old;
+    fs.rmSync(root, { force: true, recursive: true });
+  });
+  const mac = process.platform === 'darwin';
+  const dir = path.join(root, mac ? 'AniMine.app' : 'AniMine');
+  const executable = path.join(dir, mac ? 'Contents/MacOS/AniMine' : 'AniMine.exe');
+  const library = path.join(dir, 'library');
+  fs.mkdirSync(library, { recursive: true });
+  process.env.ANIMINE_DATA_DIR = library;
+  assert.throws(() => createInstaller(executable), /Sposta la libreria/);
+  assert.deepEqual(fs.readdirSync(root), [path.basename(dir)]);
+  process.env.ANIMINE_DATA_DIR = dir + '-data';
+  createInstaller(executable).discard();
+  assert.deepEqual(fs.readdirSync(root), [path.basename(dir)]);
+});
+
+test('il controllo è passivo, il download e il riavvio richiedono due azioni esplicite', async () => {
+  const calls = [];
+  const notifications = [];
+  const updater = createUpdater({
+    current, notify: state => notifications.push(state), quit: () => calls.push('quit'),
+    lookup: async () => { calls.push('check'); return asset; },
+    installer: () => ({
+      async prepare(selected, progress) {
+        assert.equal(selected, asset);
+        calls.push('download');
+        progress(50);
+      },
+      async start() { calls.push('start'); },
+      discard() { calls.push('discard'); },
+    }),
+  });
+  assert.equal((await updater.install()).phase, 'idle');
+  await Promise.all([updater.check(), updater.check()]);
+  assert.deepEqual(updater.status(), { phase: 'available', current, version: asset.version });
+  assert.deepEqual(calls, ['check']);
+  assert.equal((await updater.install()).phase, 'available');
+  await Promise.all([updater.download(), updater.download(), updater.check(), updater.install()]);
+  assert.equal(updater.status().phase, 'ready');
+  assert.equal((await updater.check()).phase, 'ready');
+  assert.deepEqual(calls, ['check', 'download']);
+  assert.ok(notifications.some(n => n.phase === 'downloading' && n.progress === 50));
+  assert.ok(notifications.every(n => !('url' in n)));
+  await Promise.all([updater.install(), updater.install()]);
+  updater.dispose();
+  assert.deepEqual(calls, ['check', 'download', 'start', 'quit']);
+});
+
+test('se la verifica o l’avvio falliscono, elimina lo staging e lascia aperta la versione corrente', async () => {
+  for (const fail of ['prepare', 'start']) {
+    let discarded = 0;
+    const updater = createUpdater({
+      current, notify() {}, quit: () => assert.fail('L’app deve rimanere aperta'),
+      lookup: async () => asset,
+      installer: () => ({
+        async prepare() { if (fail === 'prepare') throw new Error('Pacchetto illeggibile'); },
+        async start() { throw new Error('Installazione bloccata'); },
+        discard() { discarded++; },
+      }),
+    });
+    await updater.check();
+    await updater.download();
+    await updater.install();
+    assert.equal(updater.status().phase, 'error');
+    assert.equal(discarded, 1);
+    assert.equal((await updater.check()).phase, 'available');
+  }
+});
+
+test('il controllo riprende dopo un errore di rete e non scarica se la versione è già aggiornata', async () => {
+  let offline = true;
+  const updater = createUpdater({
+    current, notify() {}, quit: () => assert.fail(), installer: () => assert.fail(),
+    lookup: async () => { if (offline) throw new Error('Offline'); return null; },
+  });
+  assert.equal((await updater.check()).phase, 'error');
+  offline = false;
+  assert.equal((await updater.check()).phase, 'current');
+  assert.equal((await updater.download()).phase, 'current');
+});
+
+test('solo la pagina principale di AniMine può chiedere aggiornamenti al processo desktop', () => {
+  const origin = 'http://127.0.0.1:18787';
+  const app = Object.assign(new EventEmitter(), { getVersion: () => current });
+  const frame = { url: origin + '/' };
+  const webContents = Object.assign(new EventEmitter(), { mainFrame: frame });
+  const handlers = {};
+  const win = { webContents, isDestroyed: () => false };
+  attachUpdater({ app, ipcMain: { handle: (name, fn) => { handlers[name] = fn; } }, win, origin });
+  assert.equal(handlers['updates:status']({ sender: webContents, senderFrame: frame }).current, current);
+  for (const handle of Object.values(handlers)) {
+    assert.throws(() => handle({ sender: {}, senderFrame: frame }), /non consentita/);
+    assert.throws(() => handle({ sender: webContents, senderFrame: { ...frame } }), /non consentita/);
+  }
+  frame.url = 'https://example.test/';
+  assert.throws(() => handlers['updates:install']({ sender: webContents, senderFrame: frame }), /non consentita/);
+  app.emit('will-quit');
+});

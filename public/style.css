@@ -60,6 +60,35 @@ html, body {
 #topbar .ico { width: 20px; height: 20px; flex: none; }
 #topbar #search-open { width: 46px; padding: 0; }
 #topbar #search-open .ico { width: 22px; height: 22px; }
+#topbar #update-open[hidden], #update-dialog [hidden] { display: none; }
+#topbar #update-open { min-width: 44px; padding: 0 12px; }
+#topbar #update-open span { display: none; }
+#topbar #update-open.has-update { background: #e8deff; color: #25173c; }
+#topbar #update-open.has-update:hover { background: #f5efff; }
+@media (min-width: 940px) {
+  #topbar #update-open.has-update span { display: inline; }
+}
+@media (max-width: 420px) {
+  #topbar:has(#update-open:not([hidden])) .nav-brand { display: none; }
+}
+
+#update-dialog { width: min(390px, calc(100vw - 32px)); max-width: none; padding: 22px;
+  max-height: calc(100dvh - var(--chrome-height, 0px) - 32px); overflow: auto;
+  border: 1px solid #444156; border-radius: 18px; color: var(--text); background: #151721;
+  box-shadow: 0 18px 56px #0007; }
+#update-dialog::backdrop { background: #040510b0; }
+#update-dialog header, #update-dialog footer, #update-progress { display: flex; align-items: center; gap: 12px; }
+#update-heading { margin: 0; font-size: 18px; letter-spacing: -.025em; }
+#update-version { font-size: 13px; color: var(--muted); margin-top: 3px; }
+#update-close { margin: 0 -8px 0 auto; cursor: pointer; }
+#update-status { margin: 20px 0 0; font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
+#update-status[data-phase=error] { color: #ffb1b1; }
+#update-progress { margin-top: 14px; color: #d7c7fa; font-size: 13px; font-variant-numeric: tabular-nums; }
+#update-progress progress { flex: 1; min-width: 0; height: 8px; border: 0; border-radius: 8px; overflow: hidden; }
+#update-progress ::-webkit-progress-bar { background: #353044; }
+#update-progress ::-webkit-progress-value { background: #c1a8e8; }
+#update-dialog footer { flex-wrap: wrap-reverse; justify-content: flex-end; gap: 8px; }
+#update-dialog footer button { font-family: inherit; margin-top: 18px; min-height: 42px; padding-inline: 14px; }
 
 #search-dialog { color: var(--text); width: min(940px, calc(100% - 2 * var(--gutter)));
   max-width: none; max-height: calc(100dvh - var(--chrome-height, 0px) - 70px); margin: calc(var(--chrome-height, 0px) + clamp(16px, 5vh, 56px)) auto auto;

@@ -36,6 +36,10 @@
         <svg class="ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h15m-4-4 4 4-4 4M20 16H5m4-4-4 4 4 4"/></svg>
         Fonti
       </button>
+      <button id="update-open" type="button" aria-label="Aggiornamenti di AniMine" title="Aggiornamenti di AniMine" aria-haspopup="dialog" aria-controls="update-dialog" hidden>
+        <svg class="ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
+        <span>Aggiorna</span>
+      </button>
     </div>
   </header>
 
@@ -274,6 +278,28 @@
   <p class="search-hint"><kbd>Ctrl</kbd> + <kbd>F</kbd> per aprire la ricerca da qualsiasi pagina</p>
 </dialog>
 
+<dialog id="update-dialog" aria-labelledby="update-heading" aria-describedby="update-status">
+  <header>
+    <img src="/app-mark.png" width="36" height="36" alt="">
+    <div>
+      <h2 id="update-heading">Aggiornamenti</h2>
+      <div id="update-version"></div>
+    </div>
+    <button id="update-close" class="source-icon" type="button" aria-label="Chiudi aggiornamenti">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+    </button>
+  </header>
+  <p id="update-status" role="status"></p>
+  <div id="update-progress" hidden>
+    <progress max="100" aria-label="Download aggiornamento"></progress>
+    <span aria-hidden="true"></span>
+  </div>
+  <footer>
+    <button id="update-defer" type="button" class="action-btn" hidden>Più tardi</button>
+    <button id="update-action" type="button" class="btn primary" hidden></button>
+  </footer>
+</dialog>
+
 <dialog id="source-dialog" aria-labelledby="source-heading">
   <header class="source-heading">
     <button class="source-icon" id="domain-back" aria-label="Torna alle fonti" hidden><svg aria-hidden="true"><use href="#icon-back"/></svg></button>
@@ -316,5 +342,6 @@
 <script src="/episode-timing.js"></script>
 <script src="/player-actions.js"></script>
 <script src="/app.js"></script>
+<script src="/app-updates.js"></script>
 </body>
 </html>

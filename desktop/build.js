@@ -36,7 +36,7 @@ function buildWindows(runtime) {
   }
   resources.outputResource(exe);
   fs.writeFileSync(path.join(output, 'AniMine.exe'), Buffer.from(exe.generate()));
-  require('./copy-app')(bundle, ['desktop/AniMine.ico']);
+  require('./copy-app')(bundle, ['desktop/AniMine.ico', 'desktop/prepare-windows.ps1', 'desktop/install-windows.ps1']);
   const executable = path.join(output, 'AniMine.exe');
   if (process.platform === 'win32') execFileSync('powershell.exe', [
     '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'refresh-icon.ps1'), executable,

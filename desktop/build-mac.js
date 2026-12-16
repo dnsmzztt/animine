@@ -40,7 +40,7 @@ function buildIcon() {
   for (const size of [16, 32, 128, 256, 512]) {
     for (const scale of [1, 2]) {
       const file = `icon_${size}x${size}${scale === 2 ? '@2x' : ''}.png`;
-      execFileSync('sips', ['-Z', String(size * scale), path.join(root, 'public', 'app-mark.png'),
+      execFileSync('sips', ['-Z', String(size * scale), path.join(__dirname, 'icon-mac.png'),
         '--out', path.join(iconset, file)]);
     }
   }
@@ -62,7 +62,7 @@ try {
   fs.unlinkSync(path.join(resources, 'electron.icns'));
   execFileSync('plutil', ['-remove', 'ElectronAsarIntegrity', path.join(app, 'Contents', 'Info.plist')]);
   buildIcon();
-  copyApp(path.join(resources, 'app'));
+  copyApp(path.join(resources, 'app'), ['desktop/install-mac.sh']);
   for (const license of ['LICENSE', 'LICENSES.chromium.html']) {
     fs.copyFileSync(path.join(runtime, '..', license), path.join(resources, license));
   }

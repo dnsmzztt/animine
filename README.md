@@ -20,6 +20,16 @@ La build locale usa l'architettura del runtime Electron scaricato sul Mac. I pre
 
 Scarica lo ZIP per Windows dalla [release di AniMine](https://github.com/dnsmzztt/animine/releases/latest), estrai tutta la cartella e apri `AniMine.exe`. L’app include il proprio runtime e gestisce il servizio su `127.0.0.1:18787` per tutta la durata della finestra.
 
+## Aggiornamenti desktop
+
+Se usi la 0.4.0 o una versione precedente, installa una volta la 0.5.0 o una versione successiva dal relativo ZIP. Da quel momento AniMine cerca automaticamente l'ultima release stabile di GitHub all’avvio e ogni quattro ore. Il controllo non richiede un account GitHub.
+
+1. Dalla Home premi l’icona di download accanto a **Fonti**. Quando c’è una nuova versione il pulsante si evidenzia e sulle finestre più larghe mostra **Aggiorna**.
+2. Scegli **Scarica**. Puoi chiudere il pannello durante il download. AniMine verifica la dimensione, l’impronta SHA-256 e la versione del pacchetto per il tuo computer.
+3. Premi **Installa e riavvia** quando vuoi chiudere l’app e passare alla versione nuova. Se scegli **Più tardi**, il pacchetto resta disponibile fino alla chiusura dell’app.
+
+Tieni l’app in una posizione scrivibile. Su Windows conserva la cartella `AniMine` dello ZIP separata dagli altri file. Su Mac sposta `AniMine.app` in Applicazioni prima di aprirla. Preferiti e progressi sono nel profilo utente, fuori dalla cartella del programma. Il pulsante compare solo nelle app desktop distribuite.
+
 ## Sviluppare su Windows e macOS
 
 Installa Git e Node.js 22.12 o successivo con npm. Apri un terminale nella cartella in cui vuoi tenere il progetto ed esegui
@@ -42,6 +52,19 @@ npm run build:windows
 ```
 
 Trovi l’eseguibile in `dist/AniMine/AniMine.exe`. Per distribuirlo, comprimi l’intera cartella `dist/AniMine/` insieme a DLL, licenze e risorse.
+
+### Pubblicare aggiornamenti
+
+Usa una versione numerica `X.Y.Z` nei file npm, nelle due build e nel tag `vX.Y.Z`. Per preparare gli ZIP da un Mac Apple Silicon, dopo aver eseguito entrambe le build usa nomi nuovi per ogni versione.
+
+```sh
+version=$(node -p "require('./package.json').version")
+cd dist
+ditto -c -k --norsrc --keepParent AniMine.app "AniMine-${version}-macOS-arm64.zip"
+zip -q -X -r "AniMine-${version}-Windows-x64.zip" AniMine -x '*/.DS_Store' '*/._*'
+```
+
+Allega i due archivi alla stessa release di `dnsmzztt/animine` e pubblicala come **Latest** dopo aver controllato gli hash. Il client seleziona il nome esatto per sistema e architettura e usa il campo `digest` di GitHub. Le bozze, le prerelease e le versioni già installate o più vecchie non vengono proposte.
 
 ## Versione web
 
