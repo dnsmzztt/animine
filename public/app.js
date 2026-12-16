@@ -175,8 +175,9 @@ function updateEpisodeProgress(card) {
   badge.classList.toggle('hidden', !record?.completed && !watching);
   badge.innerHTML = record?.completed ? icon('circle-check') + '<span class="sr-only">Visto</span>'
     : watching ? icon('hourglass-low') + esc(minutesLeft(record)) : '';
-  card.querySelector('.episode-progress').style.width = (record?.completed ? 100
-    : watching ? 100 * record.position / record.duration : 0) + '%';
+  const line = card.querySelector('.episode-progress');
+  line.style.width = (record?.completed ? 100 : watching ? 100 * record.position / record.duration : 0) + '%';
+  line.parentElement.classList.toggle('has-progress', !!record?.completed || watching);
 }
 
 function favoriteLabel(faved) {
@@ -536,11 +537,11 @@ function renderResumeRow() {
     card.dataset.resumeKey = animeKey;
     const status = upNext ? `<span class="up-next">${icon('player-track-next-filled')}Prossimo</span>`
       : `<span class="time-left">${icon('hourglass-low')}${esc(minutesLeft(record))}</span>`;
-    card.innerHTML = `<div class="resume-poster">${cardPoster(item.poster)}
-        ${upNext ? '' : `<div class="episode-progress" style="width:${100 * record.position / record.duration}%"></div>`}</div>
+    card.innerHTML = `<div class="resume-poster">${cardPoster(item.poster)}</div>
       <div class="meta">
         <div class="title">${esc(item.title)}</div>
         <div class="resume-facts"><span class="card-fact">Ep. ${esc(number)}</span>${status}</div>
+        ${upNext ? '' : `<div class="episode-bar" aria-hidden="true"><div class="episode-progress" style="width:${100 * record.position / record.duration}%"></div></div>`}
       </div>
       <div class="card-tools">
         <button type="button" class="tool-btn" data-action="watched">${icon('check')}</button>

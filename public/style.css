@@ -320,7 +320,17 @@ h1, h2, h3, .logo-text { font-family: 'Sora', system-ui, sans-serif; }
   font-size: 34px;
   color: rgba(255,255,255,.25);
 }
-.episode-progress { position: absolute; inset: auto auto 0 0; height: 3px; background: var(--episode-line); }
+/* Linea rossa dell'episodio su una traccia scura, così resta leggibile sopra qualsiasi copertina. */
+.episode-progress { position: absolute; inset: auto auto 0 0; height: 4px; background: var(--episode-line);
+  box-shadow: 0 0 6px rgba(229,72,77,.7); }
+.has-progress::before { content: ''; position: absolute; inset: auto 0 0 0; height: 4px; background: rgba(8,9,14,.75); }
+/* Sulle copertine piccole la barra rientra dai bordi, lontana dagli angoli arrotondati. */
+.episode-track { position: absolute; inset: auto 6px 6px 6px; height: 5px; border-radius: 2px; overflow: hidden;
+  background: rgba(8,9,14,.8); box-shadow: 0 0 0 1px rgba(255,255,255,.12); }
+.episode-track .episode-progress, .episode-bar .episode-progress { position: static; height: 100%; box-shadow: none; }
+/* In Continua a guardare la barra dell'episodio sta sotto il testo, sempre leggibile. */
+.episode-bar { height: 4px; border-radius: 2px; overflow: hidden; background: #2b3148; }
+.episode-bar .episode-progress { border-radius: 2px; }
 .card .title {
   font-size: 13.5px;
   font-weight: 700;

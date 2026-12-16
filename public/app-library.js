@@ -101,7 +101,7 @@ function historyRow(row) {
   const status = watching ? `<span class="time-left">${icon('hourglass-low')}${esc(minutesLeft(last.record))}</span>`
     : summary?.pct === 100 ? `<span class="series-done">${icon('trophy')}Serie completata</span>` : '';
   card.innerHTML = `<div class="history-thumb">${cardPoster(item.poster)}
-      ${watching ? `<div class="episode-progress" style="width:${100 * last.record.position / last.record.duration}%"></div>` : ''}</div>
+      ${watching ? `<div class="episode-track"><div class="episode-progress" style="width:${100 * last.record.position / last.record.duration}%"></div></div>` : ''}</div>
     <div class="history-body">
       <div class="history-line"><span class="title">${esc(item.title)}</span>${time ? `<span class="history-time">${icon('clock')}${time}</span>` : ''}</div>
       <div class="history-facts"><span>Ep. ${esc(shown)}</span>${status}</div>
