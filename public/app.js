@@ -524,7 +524,7 @@ const homeSeries = new Map();
 function renderResumeRow() {
   const favorites = new Map(state.watchlist.map(item => [item.key, item]));
   const cards = [];
-  for (const { animeKey, number, record, upNext, records, latest } of resumeEntries()) {
+  for (const { animeKey, number, record, upNext, latest } of resumeEntries()) {
     const [, source, id] = animeKey.match(/^(unity|saturn):(.+)$/);
     const series = latest.series || favorites.get(animeKey) || homeSeries.get(animeKey);
     const slug = series?.slug || series?.animeSlug;
@@ -541,7 +541,6 @@ function renderResumeRow() {
       <div class="meta">
         <div class="title">${esc(item.title)}</div>
         <div class="resume-facts"><span class="card-fact">Ep. ${esc(number)}</span>${status}</div>
-        ${seriesBar(seriesSummary(records))}
       </div>
       <div class="card-tools">
         <button type="button" class="tool-btn" data-action="watched">${icon('check')}</button>
