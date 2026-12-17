@@ -24,6 +24,8 @@ Anime, Film e Serie TV usano lo stesso player, anche con **Apri file**. Puoi reg
 
 ### Libreria condivisa
 
+Premi il **cuore** sul banner, sulla copertina o nella scheda per aggiungere o rimuovere un preferito. Il cuore pieno indica un titolo salvato. Anime, Film e Serie TV mostrano una riga **Preferiti** quando hai salvato almeno un titolo della sezione. Il cuore nella barra in alto apre la raccolta completa, divisa per categoria.
+
 In **Continua a guardare**, la **×** nasconde un titolo dalla Home e dalla sua sezione. La cronologia conserva il punto di ripresa e la scheda torna nella riga quando riprendi la visione. La **✓** segna il film o la puntata come visti. Puoi annullare entrambe le operazioni dall’avviso.
 
 Per eliminare anche il punto di ripresa, usa la **×** nella **Cronologia** del giorno o il menu **⋯** sulla scheda del titolo per azzerare l'intera serie. Dal menu della singola puntata puoi segnarla come vista, da vedere o segnare tutte le precedenti fino a quella. Per le stagioni con più di 24 puntate puoi usare **Vai all’episodio**.
@@ -111,7 +113,7 @@ Allega i tre archivi alla stessa release di `dnsmzztt/anymine` e pubblicala come
 
 ## Android e Google TV
 
-La versione disponibile per Android e Google TV è [AnyMine 0.7.1](https://github.com/dnsmzztt/anymine/releases/tag/v0.7.1). La release 1.1.0 riguarda macOS e Windows. Finché manca l’APK della versione più recente, l’app Android può segnalare che l’aggiornamento non è ancora disponibile.
+La versione disponibile per Android e Google TV è [AnyMine 0.7.1](https://github.com/dnsmzztt/anymine/releases/tag/v0.7.1). La release 1.2.0 riguarda macOS e Windows. Finché manca l’APK della versione più recente, l’app Android può segnalare che l’aggiornamento non è ancora disponibile.
 
 I sorgenti Android usano il nuovo identificativo `it.anymine.app`. Un APK con questo identificativo si installerà come app separata anche con la stessa firma. Tieni installata la 0.7.1 per conservare i suoi dati e i video offline. Android impedisce alla nuova app di leggere il profilo privato della precedente.
 
