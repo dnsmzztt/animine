@@ -5,14 +5,16 @@ on:
 
 permissions:
   contents: read
-concurrency: anymine-desktop-1.2.0
+concurrency:
+  group: anymine-desktop-1.2.0
+  cancel-in-progress: true
 env:
   RELEASE_SHA: 9b2a4bf6543cb5471910201c1cedbb7bfe08dcb8
   TAG: v1.2.0
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-latest
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
