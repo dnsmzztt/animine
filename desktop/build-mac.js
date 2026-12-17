@@ -9,15 +9,13 @@ const copyApp = require('./copy-app');
 if (process.platform !== 'darwin') throw new Error('Esegui la build macOS su un Mac.');
 
 const root = path.resolve(__dirname, '..');
-const runtime = path.resolve(path.dirname(require('electron')), '../..');
 const dist = path.join(root, 'dist');
 const bundleId = 'it.animine.desktop';
-const output = path.join(dist, productName + '.app');
-fs.mkdirSync(dist, { recursive: true });
-const stage = fs.mkdtempSync(path.join(dist, '.build-mac-'));
-const app = path.join(stage, productName + '.app');
-const resources = path.join(app, 'Contents', 'Resources');
-const frameworks = path.join(app, 'Contents', 'Frameworks');
+// Architettura: quella del Mac in uso, oppure --arch=arm64 / --arch=x64 per l'altra
+// (il runtime Electron dell'altra architettura si scarica a parte, come per Windows).
+const arch = (process.argv.find(arg => arg.startsWith('--arch=')) || '').slice(7) || process.arch;
+if (!['arm64', 'x64'].includes(arch)) throw new Error('Architettura non valida: ' + arch);
+let stage, app, resources, frameworks;
 
 function configureBundle(bundle, oldName, name, id, extra = {}) {
   const contents = path.join(bundle, 'Contents');
@@ -48,10 +46,18 @@ function buildIcon() {
 }
 
 // Firma ad hoc per uso locale, dall'interno verso l'esterno.
-function sign(file) {
-  execFileSync('codesign', ['--force', '--sign', '-', file], { stdio: 'pipe' });
+// I framework contengono eseguibili annidati (crashpad, shim): se il runtime arriva senza firme
+// vanno firmati anche loro, altrimenti codesign rifiuta il framework.
+function sign(file, { deep = false } = {}) {
+  execFileSync('codesign', ['--force', ...(deep ? ['--deep'] : []), '--sign', '-', file], { stdio: 'pipe' });
 }
 
+function build(runtime, output) {
+fs.mkdirSync(path.dirname(output), { recursive: true });
+stage = fs.mkdtempSync(path.join(dist, '.build-mac-'));
+app = path.join(stage, productName + '.app');
+resources = path.join(app, 'Contents', 'Resources');
+frameworks = path.join(app, 'Contents', 'Frameworks');
 try {
   execFileSync('ditto', [runtime, app]);
   configureBundle(app, 'Electron', productName, bundleId, {
@@ -69,7 +75,7 @@ try {
   for (const entry of fs.readdirSync(frameworks)) {
     const file = path.join(frameworks, entry);
     if (entry.endsWith('.framework')) {
-      sign(file);
+      sign(file, { deep: true });
     } else if (entry.startsWith('Electron Helper') && entry.endsWith('.app')) {
       const name = path.basename(entry, '.app').replace(/^Electron/, productName);
       const type = entry.match(/\((\w+)\)/)?.[1];
@@ -88,3 +94,28 @@ try {
 } finally {
   fs.rmSync(stage, { recursive: true, force: true });
 }
+}
+
+async function main() {
+  if (arch === process.arch) {
+    build(path.resolve(path.dirname(require('electron')), '../..'), path.join(dist, productName + '.app'));
+    return;
+  }
+  const { downloadArtifact } = require('@electron/get');
+  const zip = await downloadArtifact({
+    artifactName: 'electron', version: require('electron/package.json').version,
+    platform: 'darwin', arch, checksums: require('electron/checksums.json'),
+  });
+  const runtime = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'animine-mac-'));
+  try {
+    execFileSync('ditto', ['-x', '-k', zip, runtime]);
+    build(path.join(runtime, 'Electron.app'), path.join(dist, 'mac-' + arch, productName + '.app'));
+  } finally {
+    fs.rmSync(runtime, { recursive: true, force: true });
+  }
+}
+
+main().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
