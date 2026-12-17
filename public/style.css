@@ -67,7 +67,7 @@ html, body {
 #topbar #update-open span { display: none; }
 #topbar #update-open.has-update { background: #e8deff; color: #25173c; }
 #topbar #update-open.has-update:hover { background: #f5efff; }
-@media (min-width: 940px) {
+@media (min-width: 1280px) {
   #topbar #update-open.has-update span { display: inline; }
 }
 @media (max-width: 420px) {
@@ -1188,3 +1188,140 @@ svg.ico { width: 1.15em; height: 1.15em; flex: none; fill: none; stroke: current
 #shortcuts-list kbd { display: inline-flex; min-width: 26px; height: 26px; padding: 0 7px; align-items: center;
   justify-content: center; border: 1px solid #3a4160; border-bottom-width: 2px; border-radius: 6px;
   background: var(--panel); font: 600 12px/1 'Inter', system-ui, sans-serif; }
+
+/* ---------------- download ---------------- */
+/* Nascosto nelle build che non scaricano (il server lo dichiara in /api/capabilities). */
+#topbar .nav-item[hidden] { display: none; }
+#nav-downloads { position: relative; }
+#nav-downloads.has-activity::after { content: ''; position: absolute; top: 9px; right: 9px; width: 8px; height: 8px;
+  border-radius: 50%; background: var(--violet-2); box-shadow: 0 0 0 2px var(--bg); }
+
+/* Stato sulle righe episodio: solo per episodi scaricati, in coda o con errore. */
+.dl-slot { display: inline-flex; flex: none; }
+.dl-slot:not(:empty) { margin-left: auto; }
+.episode-status + .dl-slot:not(:empty) { margin-left: 6px; }
+.dl-mini { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; }
+.dl-mini .ico { width: 16px; height: 16px; }
+.dl-mini.done { color: #7ee0b0; }
+.dl-mini.error { color: #ffb15c; }
+.dl-mini.missing { color: var(--muted); }
+.dl-mini.ring, .dl-badge.ring { background: conic-gradient(var(--violet-2) var(--p, 0%), #2f3550 0);
+  -webkit-mask: radial-gradient(circle, transparent 52%, #000 54%); mask: radial-gradient(circle, transparent 52%, #000 54%); }
+.dl-mini.ring { width: 18px; height: 18px; }
+.dl-mini.queued, .dl-badge.queued { background: conic-gradient(#5a6180 0 25%, #2f3550 0 50%, #5a6180 0 75%, #2f3550 0); }
+
+.downloads-head { flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.downloads-storage { cursor: default; display: grid; gap: 12px; padding: 16px 18px; margin: 4px 0 14px; }
+.downloads-storage > * { min-width: 0; }
+.storage-line { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 15px; }
+.storage-line span { min-width: 0; overflow-wrap: anywhere; }
+.storage-line .ico { width: 20px; height: 20px; color: var(--violet-2); flex: none; }
+.storage-bar { height: 8px; border-radius: 4px; background: #2b3148; overflow: hidden; }
+.storage-bar i { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--grad); transition: width .3s; }
+.storage-bar.full i { background: #e5484d; }
+.storage-settings { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; }
+.storage-folder { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 260px; color: var(--muted); font-size: 13px; }
+.storage-folder .ico { width: 18px; height: 18px; flex: none; }
+.folder-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+.folder-path.missing { color: #ffb15c; }
+.storage-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.storage-limit { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
+.storage-limit select { min-height: 40px; padding: 0 10px; border-radius: 10px; border: 1px solid #58546a;
+  background: var(--panel); color: var(--text); font: inherit; }
+.storage-actions .btn { min-height: 40px; padding: 8px 14px; }
+.storage-actions .btn[hidden] { display: none; }
+.downloads-notice { margin: 0 0 14px; padding: 10px 14px; border-radius: 10px; background: #2a2340; color: #ddd0ff; font-size: 14px; }
+.downloads-notice:empty { display: none; }
+#downloads-list { display: grid; gap: 14px; }
+#downloads-empty { margin-top: 18px; }
+
+.dl-series { cursor: default; padding: 12px; }
+.dl-series-head { display: flex; align-items: center; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid #ffffff12; }
+.dl-thumb { flex: 0 0 46px; height: 64px; border-radius: 8px; overflow: hidden; background: var(--card-hover); }
+.dl-thumb .poster, .dl-thumb .noimg { width: 100%; height: 100%; object-fit: cover; }
+.dl-series-text { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.dl-series-text .title { min-height: 0; margin: 0; -webkit-line-clamp: 2; }
+.dl-series-facts { color: var(--muted); font-size: 13px; }
+.dl-rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 0 18px; }
+.dl-row { display: flex; align-items: center; gap: 12px; min-height: 58px; padding: 6px 2px; border-bottom: 1px solid #ffffff0d; }
+.dl-badge { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 50%; background: #232842; }
+.dl-badge .ico { width: 17px; height: 17px; }
+.dl-badge.done { color: #7ee0b0; background: #173329; }
+.dl-badge.error { color: #ffb15c; background: #3a2a17; }
+.dl-badge.missing { color: var(--muted); }
+.dl-row-text { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.dl-ep { font-size: 14px; font-weight: 550; }
+.dl-ep strong { font-variant-numeric: tabular-nums; font-weight: 750; }
+.dl-meta { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.dl-meta.error { color: #ffc98a; }
+.dl-progress { height: 4px; border-radius: 2px; background: #2b3148; overflow: hidden; }
+.dl-progress i { display: block; height: 100%; background: var(--violet-2); transition: width .4s; }
+.dl-row-actions { display: flex; gap: 4px; flex: none; }
+.dl-row-actions .icon-btn, .dl-series-remove { width: 40px; height: 40px; border-radius: 10px; }
+.dl-play { color: var(--text); background: #2b2f48; }
+
+#downloads-move-dialog, #downloads-confirm-dialog, #downloads-volume-dialog { width: min(460px, calc(100% - 32px)); padding: 20px; border-radius: 16px;
+  background: #151927; color: var(--text); border: 1px solid var(--border); }
+#downloads-move-dialog::backdrop, #downloads-confirm-dialog::backdrop, #downloads-volume-dialog::backdrop { background: rgba(0,0,0,.6); }
+#downloads-move-dialog h2, #downloads-confirm-dialog h2, #downloads-volume-dialog h2 { margin: 0 0 8px; font-size: 18px; }
+#downloads-move-dialog p, #downloads-confirm-dialog p, #downloads-volume-dialog p { margin: 0 0 18px; color: #c6cbe0; line-height: 1.5; overflow-wrap: anywhere; }
+.dialog-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+
+@media (max-width: 600px) {
+  .downloads-storage { padding: 14px; }
+  .storage-actions { width: 100%; }
+  .storage-limit { flex: 1; }
+  .storage-limit select, .storage-actions .btn { min-height: 44px; }
+  .storage-actions .btn { flex: 1; }
+  .dl-series { padding: 10px; }
+  .dl-row-actions .icon-btn, .dl-series-remove { width: 44px; height: 44px; }
+  .dialog-actions .btn { flex: 1 1 100%; }
+}
+/* Telefono in orizzontale: due colonne di episodi e intestazione più bassa. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .downloads-storage { grid-template-columns: 1fr auto; align-items: center; padding: 10px 14px; }
+  .storage-bar { grid-column: 1 / -1; }
+  .dl-thumb { flex-basis: 36px; height: 50px; }
+}
+/* Schermi grandi e TV: righe più alte e testo più leggibile da lontano. */
+@media (min-width: 1650px) {
+  .dl-ep { font-size: 16px; }
+  .dl-meta, .dl-series-facts, .storage-folder { font-size: 14px; }
+  .dl-row { min-height: 66px; }
+  .dl-row-actions .icon-btn, .dl-series-remove { width: 48px; height: 48px; }
+}
+
+/* Telefono in verticale: la navigazione scende in una barra in basso, così cinque voci,
+   Cerca e Fonti stanno anche su schermi da 360 px. In orizzontale resta in alto. */
+@media (max-width: 600px) {
+  :root { --bottom-nav: calc(64px + env(safe-area-inset-bottom)); }
+  #nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 45; justify-content: space-around; gap: 0;
+    padding: 4px 4px max(4px, env(safe-area-inset-bottom)); background: rgb(11 13 20 / .97);
+    border-top: 1px solid var(--border); }
+  #nav .nav-item { flex: 1 1 0; min-width: 0; max-width: 104px; min-height: 54px; }
+  #main { padding-bottom: calc(var(--bottom-nav) + 24px); }
+  #toast { bottom: calc(var(--bottom-nav) + 12px); }
+  body.watching #main { padding-bottom: 32px; }
+  body.watching #toast { bottom: max(16px, env(safe-area-inset-bottom)); }
+}
+/* Finestre medie (tablet, telefoni in orizzontale, desktop stretto): con cinque voci le etichette
+   affiancate non ci stanno più, quindi icona sopra e testo sotto come sotto i 720 px. */
+@media (min-width: 601px) and (max-width: 1180px) {
+  #topbar .nav-item { flex-direction: column; gap: 3px; padding: 2px 8px; min-width: 52px; font-size: 12px; }
+  #nav, .nav-tools { gap: 2px; }
+}
+
+#downloads-clean .ico { width: 18px; height: 18px; }
+.btn.danger { background: #e5484d; color: #fff; border: 0; }
+.btn.danger:hover, .btn.danger:focus-visible { background: #f2555a; }
+#downloads-menu { min-width: 260px; max-width: calc(100vw - 16px); }
+#downloads-menu button { white-space: normal; text-align: left; }
+
+.volume-list { display: grid; gap: 8px; margin: 14px 0 4px; }
+.volume-option { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; border-radius: 12px;
+  border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.05); color: inherit; text-align: left; font: inherit; cursor: pointer; }
+.volume-option:hover, .volume-option:focus-visible { background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.3); }
+.volume-option[aria-current] { border-color: var(--violet-2); }
+.volume-option .ico { width: 22px; height: 22px; flex: none; }
+.volume-option span { display: grid; gap: 2px; min-width: 0; }
+.volume-option small { opacity: .7; }

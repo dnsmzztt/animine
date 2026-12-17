@@ -14,7 +14,7 @@ npm run build:mac
 open dist/AniMine.app
 ```
 
-La build locale usa l'architettura del runtime Electron scaricato sul Mac. I preferiti e i progressi si trovano in `~/Library/Application Support/AniMine/library`, fuori dall'app.
+La build locale usa l'architettura del Mac in uso e finisce in `dist/AniMine.app`. Per l'altra architettura usa `npm run build:mac-arm64` (Apple Silicon) o `npm run build:mac-x64` (Intel): il comando scarica e verifica il runtime Electron giusto e crea `dist/mac-arm64/AniMine.app` o `dist/mac-x64/AniMine.app`. I preferiti e i progressi si trovano in `~/Library/Application Support/AniMine/library`, fuori dall'app.
 
 ## Desktop Windows
 
@@ -66,9 +66,40 @@ zip -q -X -r "AniMine-${version}-Windows-x64.zip" AniMine -x '*/.DS_Store' '*/._
 
 Allega i due archivi alla stessa release di `dnsmzztt/animine` e pubblicala come **Latest** dopo aver controllato gli hash. Il client seleziona il nome esatto per sistema e architettura e usa il campo `digest` di GitHub. Le bozze, le prerelease e le versioni già installate o più vecchie non vengono proposte.
 
+## Android e Google TV
+
+L'APK funziona su telefoni, tablet e Google TV o Android TV con Android 7 o successivo. Contiene lo stesso server e la stessa interfaccia del desktop, eseguiti da Node per Android ([nodejs-mobile](https://github.com/nodejs-mobile/nodejs-mobile)). Il server risponde solo all'app: ascolta su `127.0.0.1` e chiede una chiave nuova a ogni avvio.
+
+Per installarlo su una TV, abilita le origini sconosciute per l'app che usi per aprire il file, ad esempio un file manager, oppure installalo dal computer con `adb install AniMine-X.Y.Z-Android.apk`. Sulla TV si usa con il telecomando: frecce, OK, Indietro e i tasti play/pausa e avanti/indietro nel player.
+
+I download continuano anche con lo schermo spento, con una notifica di avanzamento. Con **Cambia cartella** scegli la memoria del dispositivo o una chiavetta o un disco USB collegato. Android dà all'app una cartella propria su ogni disco: i download stanno in `Android/data/it.animine.app/files/AniMine-downloads` e vengono cancellati se disinstalli l'app.
+
+Per creare l'APK servono il JDK 17, l'SDK Android con la piattaforma 35, l'NDK 27.0.12077973 e CMake. Scrivi i percorsi in `android/local.properties`:
+
+```properties
+sdk.dir=/percorso/android-sdk
+cmake.dir=/percorso/cmake
+```
+
+Poi esegui
+
+```sh
+npm run build:android
+```
+
+Il primo comando scarica Node per Android (circa 57 MB) e ne verifica l'impronta. L'APK firmato si trova in `android/app/build/outputs/apk/release/app-release.apk` e prende la versione da `package.json`. La chiave di firma non sta nel repository: la build la legge da `~/.animine/android/signing.properties` (con `storeFile`, `storePassword`, `keyAlias`, `keyPassword`) o dal file indicato in `ANIMINE_ANDROID_SIGNING`. Usa sempre la stessa chiave: Android installa un aggiornamento solo se è firmato come la versione già presente. Senza chiave la build usa quella di debug, che va bene solo per le prove.
+
 ## Versione web
 
 Con Node installato, esegui `node server.js` e apri [AniMine in locale](http://localhost:8787). Il server web usa la cartella `data` del progetto. L’app desktop usa la cartella `library` nel profilo applicativo di AniMine. Puoi scegliere una cartella dati con la variabile d’ambiente `ANIMINE_DATA_DIR`.
+
+## Download e visione offline
+
+Nell'app desktop puoi scaricare gli episodi dal menu **⋯** di ogni episodio: **Scarica** prende quell'episodio, **Scarica 3 episodi da qui** anche i due successivi. Un'icona sulla riga indica gli episodi scaricati, in coda o con un errore. Gli episodi scaricati si riproducono dal disco anche senza rete, con gli stessi marcatori di sigle e recap.
+
+La sezione **Download** mostra lo spazio usato, il limite (10 GB all'inizio) e la cartella. Il pulsante **Libera spazio** elimina in un colpo gli episodi già visti, i download non riusciti o incompleti, oppure tutto; ogni voce dice quanto spazio libera. Con **Cambia cartella** puoi scegliere anche una chiavetta USB o un disco esterno, spostando i download esistenti o lasciandoli dove sono. Se il disco viene scollegato gli episodi restano in elenco come non disponibili e tornano riproducibili quando lo ricolleghi. Mentre guardi un episodio in streaming la coda si ferma, poi riprende da sola. Un download interrotto, anche chiudendo l'app, riparte dal punto raggiunto.
+
+I download stanno nella cartella `downloads` del profilo di AniMine, fuori dall'app, e sopravvivono agli aggiornamenti. Nella versione web i download sono spenti: si attivano avviando il server con `ANIMINE_DOWNLOADS_DIR` impostata su una cartella del computer che esegue il server. In quel caso la cartella non si può cambiare dalla pagina.
 
 ## Comandi
 

@@ -1,6 +1,7 @@
 'use strict';
 
-/* global Hls, initEpisodeActions, loadEpisodeTimings, updateEpisodeActions */
+/* global Hls, initEpisodeActions, loadEpisodeTimings, updateEpisodeActions, downloadBadge, downloadMenuActions,
+   localStream, startStreamingPause, stopStreamingPause, openDownloads */
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
@@ -473,9 +474,10 @@ function saveProgress(p, completed = false) {
       before.series.preferredEdition === preferredEdition && !p.saveFailed) return p.pending;
   const updatedAt = Math.max(Date.now(), (before?.updatedAt || 0) + 1);
   const record = { position, duration, completed, updatedAt,
-    series: { title, slug, poster, preferredEdition, total: p.epList.length } };
+    series: { title, slug, poster, preferredEdition, total: p.offline?.total || p.epList.length } };
   // L'episodio successivo permette a "Continua a guardare" di proporlo senza riaprire la serie.
-  const next = completed ? p.epList[p.idx + 1]?.number : null;
+  // Offline l'elenco contiene solo gli episodi scaricati: il successivo è quello salvato nel download.
+  const next = !completed ? null : p.offline ? p.ep.next : p.epList[p.idx + 1]?.number;
   if (next != null) record.next = String(next);
   state.progress[key] = record;
   p.pending = api('/api/progress', {
@@ -1213,8 +1215,10 @@ function episodeRow(ep, animeKey, current = false) {
   const status = current ? '<span class="sr-only">In visione</span>'
     : record?.completed ? '<span class="sr-only">Visto</span>'
     : watching ? `<span class="episode-status">${icon('hourglass-low')}${esc(minutesLeft(record))}</span>` : '';
+  const download = typeof downloadBadge === 'function' ? downloadBadge(animeKey, ep.number) : '';
   button.innerHTML = `<span class="episode-glyph" aria-hidden="true">${glyph}</span>
-    <span class="episode-name">Episodio <strong>${esc(number)}</strong></span>${status}`;
+    <span class="episode-name">Episodio <strong>${esc(number)}</strong></span>${status}<span class="dl-slot">${download}</span>`;
+  item.dataset.dlKey = animeKey + ':' + ep.number;
   if (watching) {
     button.style.setProperty('--progress', 100 * record.position / record.duration + '%');
     button.classList.add('in-progress');
@@ -1250,6 +1254,7 @@ function openEpisodeMenu(anchor, ep, animeKey, pointer) {
       () => markEpisodes(animeKey, series, withNext(episodes.slice(0, index + 1).filter(e =>
         !state.progress[animeKey + ':' + e.number]?.completed)), true)],
     record && ['circle-dashed', 'Segna come da vedere', () => markEpisodes(animeKey, series, [ep], false)],
+    ...(typeof downloadMenuActions === 'function' ? downloadMenuActions(animeKey, ep) : []),
   ].filter(Boolean);
   showMenu(menu, anchor, actions, pointer);
 }
@@ -1326,6 +1331,7 @@ function closePlayer(switching = false) {
   const p = state.player;
   if (!p) return;
   saveProgress(p);
+  if (typeof stopStreamingPause === 'function') stopStreamingPause(switching);
   state.player = null;
   if ($('#timing-dialog').open) $('#timing-dialog').close();
   if (!switching) {
@@ -1394,7 +1400,6 @@ async function switchPlayerEdition(language) {
     const stream = await unityPlaylist(p.item, p.ep, version, signal);
     if (state.player !== p) return;
     // Il video precedente continua durante la richiesta: acquisisci il punto solo al passaggio.
-    const video = $('#player');
     await playEpisode(p.ep, { version, ...stream, position: video.currentTime, paused: video.paused,
       fallback: { version: p.version, playlist: p.playlist, segments: p.nativeSegments } });
   } catch {
@@ -1426,6 +1431,7 @@ async function playEpisode(ep, handoff = null) {
     segments: [],
     handoff,
     pending: previous?.pending,
+    offline: state.detail.offline || null,
     hls: null,
   };
   if (!handoff) {
@@ -1458,7 +1464,16 @@ async function playEpisode(ep, handoff = null) {
 
   try {
     let stream;
-    if (source === 'unity') {
+    const local = !handoff && typeof localStream === 'function' ? localStream(p.animeKey, ep) : null;
+    if (local) {
+      // Episodio scaricato: si riproduce dal disco, anche senza rete.
+      p.version = local.version;
+      const label = { ita: 'AUDIO ITA', jpn: 'SUB ITA' }[local.version?.language];
+      if (label) $('#p-ep-info').textContent += ' · ' + label;
+      $('#queue-meta').textContent += ' · Scaricato';
+      updatePlayerEditions(p);
+      stream = local;
+    } else if (source === 'unity') {
       // usa il VIDEO id (univoco): l'episode id può collidere con altri anime
       const language = { dub: 'ita', sub: 'jpn' }[item.preferredEdition];
       const preferred = ep.videos?.find(v => v.language === language);
@@ -1477,6 +1492,11 @@ async function playEpisode(ep, handoff = null) {
     }
     if (state.player !== p) return;
     if (!stream.playlist) throw new Error('Nessuna sorgente video disponibile');
+    p.local = Boolean(stream.local);
+    if (typeof startStreamingPause === 'function') {
+      if (p.local) stopStreamingPause();
+      else startStreamingPause();
+    }
     p.playlist = stream.playlist;
     p.nativeSegments = stream.segments || [];
     setupMedia(p.playlist, video, p);
@@ -1512,7 +1532,6 @@ function bumpPlayerUI() {
   resetPlayerUI();
   clearTimeout(uiHideTimer);
   uiHideTimer = setTimeout(() => {
-    const video = $('#player');
     if (video.paused || state.player?.resolvingEdition || $('#player-language').open || $('#player-frame button:focus-visible, .player-dock :focus-visible, .speed-control:focus-within')) return;
     $('#p-top').classList.add('hidden-ui');
     $('.player-dock').classList.add('hidden-ui');
@@ -1787,7 +1806,11 @@ function initPlayerControls() {
     if (e.repeat || $('.player-dock').inert) return;
     if (e.key === ' ' && e.target.closest('button, summary')) return;
     if (e.key.startsWith('Arrow') && e.target.closest('button, summary')) return;
-    if (e.key === ' ' || e.key === 'k') { e.preventDefault(); togglePlay(); }
+    // Tasti multimediali dei telecomandi (Google TV, Android TV) e delle tastiere.
+    if (e.key === 'MediaPlay' && video.paused) { e.preventDefault(); togglePlay(); }
+    else if (e.key === 'MediaPause' && !video.paused) { e.preventDefault(); togglePlay(); }
+    else if (e.key === 'MediaFastForward' || e.key === 'MediaRewind') { e.preventDefault(); seekBy(e.key === 'MediaRewind' ? -10 : 10); bumpPlayerUI(); }
+    else if (e.key === ' ' || e.key === 'k' || e.key === 'MediaPlayPause') { e.preventDefault(); togglePlay(); }
     else if (e.key === 'm') { toggleMute(); }
     else if (e.key === 'f') { toggleFullscreen(); }
   });
@@ -1813,6 +1836,40 @@ function finishEpisode(p, advance) {
 // init
 // ---------------------------------------------------------------------------
 
+// Tasto Indietro di Android e del telecomando: chiude ciò che è aperto o torna indietro di un passo.
+// Restituisce false solo sulla Home, così l'app può uscire.
+window.aniMineBack = () => {
+  const dialog = document.querySelector('dialog[open]');
+  if (dialog) {
+    dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+    if (dialog.open) dialog.close();
+    return true;
+  }
+  const menu = document.querySelector('.popover-menu:not([hidden])');
+  if (menu) {
+    menu.hidden = true;
+    return true;
+  }
+  if ($('#player-language')?.open) {
+    $('#player-language').open = false;
+    return true;
+  }
+  if (document.fullscreenElement) {
+    document.exitFullscreen().catch(() => {});
+    return true;
+  }
+  const back = { player: '#btn-player-back', detail: '#btn-back', releases: '#releases-back' }[state.view];
+  if (back) {
+    $(back).click();
+    return true;
+  }
+  if (state.view !== 'home') {
+    $('.nav-item[data-view="home"]').click();
+    return true;
+  }
+  return false;
+};
+
 function initDirectionalNavigation() {
   const directions = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] };
   document.addEventListener('keydown', event => {
@@ -1832,9 +1889,11 @@ function initDirectionalNavigation() {
       return;
     }
     const direction = directions[event.key];
-    if (!direction || (active.matches('select') && !direction[0])) return;
+    if (!direction) return;
     const [dx, dy] = direction;
-    if (active.matches('input, select') && dx) return;
+    // Le frecce spostano il focus anche dai menu a tendina (OK li apre): con il telecomando
+    // un menu non deve diventare una trappola. Solo nei campi di testo sinistra/destra muovono il cursore.
+    if (active.matches('input') && dx) return;
     if (state.view === 'player' && dx && (active === $('#player') || active === $('#p-seek'))) {
       event.preventDefault();
       seekBy(dx * 10);
@@ -2049,6 +2108,7 @@ function init() {
       else if (v === 'watchlist') { showView('watchlist'); renderWatchlist(); acknowledgeNewEpisodes(); }
       else if (v === 'top') loadTop();
       else if (v === 'history') openHistory();
+      else if (v === 'downloads') openDownloads();
     });
   });
 
@@ -2102,6 +2162,7 @@ function init() {
     if (back.resumeKey) target?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   });
   $('#btn-player-back').addEventListener('click', () => {
+    if (state.detail?.offline) return openDownloads();
     const number = state.player?.ep.number;
     showView('detail');
     renderDetail();

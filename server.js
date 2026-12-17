@@ -6,9 +6,20 @@ const path = require('path');
 const { URL } = require('url');
 const sources = require('./sources');
 const store = require('./store');
+const { createDownloadService } = require('./downloads/service');
 
 const PORT = process.env.PORT || 8787;
 const PUBLIC = path.join(__dirname, 'public');
+
+// Desktop e Android impostano ANIMINE_BUILD e la cartella dei download; la versione web scarica
+// solo se chi avvia il server indica ANIMINE_DOWNLOADS_DIR.
+const BUILDS = ['desktop', 'android'];
+const downloads = createDownloadService({
+  sources,
+  build: BUILDS.includes(process.env.ANIMINE_BUILD) ? process.env.ANIMINE_BUILD : 'web',
+  dataDir: process.env.ANIMINE_DATA_DIR || path.join(__dirname, 'data'),
+  folder: process.env.ANIMINE_DOWNLOADS_DIR || '',
+});
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -67,6 +78,8 @@ const server = http.createServer(async (req, res) => {
   const route = url.pathname;
   try {
     // ---------------- API ----------------
+    if (route === '/api/capabilities' && req.method === 'GET') return sendJson(res, 200, downloads.capabilities);
+    if (await downloads.handle(req, res, url, { sendJson, readBody, sameOrigin })) return;
     if (route === '/api/domains' && req.method === 'GET') return sendJson(res, 200, sources.domains.state);
     if (route === '/api/domains' && req.method === 'POST') {
       if (req.headers.origin !== url.origin || req.headers['content-type'] !== 'application/json') {
@@ -314,3 +327,4 @@ if (require.main === module) {
 }
 
 module.exports = server;
+module.exports.downloads = downloads;

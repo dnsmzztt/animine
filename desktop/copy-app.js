@@ -7,7 +7,7 @@ const path = require('node:path');
 module.exports = function copyApp(bundle, extraFiles = []) {
   const root = path.resolve(__dirname, '..');
   for (const name of [
-    'package.json', 'server.js', 'sources.js', 'source-domains.js', 'store.js',
+    'package.json', 'server.js', 'sources.js', 'source-domains.js', 'store.js', 'downloads',
     'desktop/main.js', 'desktop/preload.js', 'desktop/updater.js', 'desktop/update-feed.js',
     'desktop/update-installer.js', 'public', ...extraFiles,
   ]) {

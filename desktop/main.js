@@ -34,6 +34,17 @@ function syncWindowCorners(win) {
 
 async function openLibrary() {
   process.env.ANIMINE_DATA_DIR ||= path.join(app.getPath('userData'), 'library');
+  // I download stanno nel profilo utente, fuori dall'app: sopravvivono agli aggiornamenti.
+  process.env.ANIMINE_BUILD = 'desktop';
+  process.env.ANIMINE_DOWNLOADS_DIR ||= path.join(app.getPath('userData'), 'downloads');
+  ipcMain.handle('downloads:choose-folder', async event => {
+    if (!mainWindow || event.sender !== mainWindow.webContents) return null;
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: 'Cartella dei download', buttonLabel: 'Usa questa cartella',
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    return result.canceled ? null : result.filePaths[0] || null;
+  });
   server = require('../server');
   await new Promise((resolve, reject) => {
     server.once('error', reject);

@@ -16,6 +16,12 @@ if (process.isMainFrame && process.argv.includes('--animine-updates')) {
   });
 }
 
+if (process.isMainFrame) {
+  contextBridge.exposeInMainWorld('aniMineDesktop', {
+    chooseDownloadFolder: () => ipcRenderer.invoke('downloads:choose-folder'),
+  });
+}
+
 ipcRenderer.on('window-corners', (_event, radius) => {
   const root = document.documentElement;
   root.style.setProperty('--window-radius', `${radius}px`);

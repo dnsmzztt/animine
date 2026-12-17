@@ -6,11 +6,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const OUTLINE = [
-  'adjustments-horizontal', 'arrow-back-up', 'arrow-left', 'arrows-exchange', 'check', 'checks',
-  'chevron-left', 'chevron-right', 'circle', 'circle-check', 'circle-dashed', 'clock', 'dots', 'download',
-  'eye-off', 'file-export', 'file-import', 'heart', 'history', 'home', 'hourglass-low', 'keyboard', 'list',
-  'maximize', 'message-language', 'movie', 'planet', 'player-skip-forward', 'progress', 'refresh', 'search',
-  'sparkles', 'stack-2', 'star', 'trash', 'trophy', 'volume', 'volume-3', 'x',
+  'adjustments-horizontal', 'alert-triangle', 'arrow-back-up', 'arrow-bar-to-down', 'arrow-left', 'arrows-exchange', 'check', 'checks',
+  'chevron-left', 'chevron-right', 'circle', 'circle-check', 'circle-dashed', 'clock', 'cloud-download', 'database', 'dots', 'download',
+  'eye-off', 'file-export', 'file-import', 'folder', 'heart', 'history', 'home', 'hourglass-low', 'keyboard', 'list',
+  'maximize', 'message-language', 'movie', 'planet', 'player-skip-forward', 'plug-connected-x', 'progress', 'refresh', 'search',
+  'sparkles', 'stack-2', 'star', 'trash', 'trophy', 'volume', 'volume-3', 'wifi-off', 'x',
 ];
 const FILLED = ['heart', 'player-pause', 'player-play', 'player-track-next', 'star'];
 

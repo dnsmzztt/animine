@@ -25,6 +25,7 @@
       <button class="nav-item" data-view="watchlist"><svg class="ico" aria-hidden="true"><use href="/icons.svg#heart"/></svg> Preferiti</button>
       <button class="nav-item" data-view="top"><svg class="ico" aria-hidden="true"><use href="/icons.svg#star"/></svg> Top anime</button>
       <button class="nav-item" data-view="history"><svg class="ico" aria-hidden="true"><use href="/icons.svg#history"/></svg> Cronologia</button>
+      <button class="nav-item" data-view="downloads" id="nav-downloads" hidden><svg class="ico" aria-hidden="true"><use href="/icons.svg#cloud-download"/></svg> Download</button>
     </nav>
     <div class="nav-tools">
       <button id="search-open" aria-label="Cerca un anime" aria-haspopup="dialog" aria-controls="search-dialog" title="Cerca un anime (Ctrl+F)"><svg class="ico" aria-hidden="true"><use href="/icons.svg#search"/></svg></button>
@@ -169,6 +170,41 @@
       </div>
     </section>
 
+    <!-- DOWNLOAD -->
+    <section id="view-downloads" class="view hidden">
+      <div class="section">
+        <div class="section-head downloads-head">
+          <h2 id="downloads-title" tabindex="-1">Download</h2><span class="muted" id="downloads-count"></span>
+        </div>
+        <div class="card downloads-storage" id="downloads-storage">
+          <div class="storage-line">
+            <svg class="ico" aria-hidden="true"><use href="/icons.svg#database"/></svg>
+            <span id="downloads-usage">Spazio in uso</span>
+          </div>
+          <div class="storage-bar" id="downloads-bar" role="meter" aria-label="Spazio dei download in uso" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+          <div class="storage-settings">
+            <div class="storage-folder">
+              <svg class="ico" aria-hidden="true"><use href="/icons.svg#folder"/></svg>
+              <span class="folder-path" id="downloads-folder"></span>
+            </div>
+            <div class="storage-actions">
+              <label class="storage-limit"><span>Limite</span>
+                <select id="downloads-limit">
+                  <option value="5">5 GB</option><option value="10">10 GB</option><option value="20">20 GB</option>
+                  <option value="50">50 GB</option><option value="100">100 GB</option><option value="200">200 GB</option>
+                </select>
+              </label>
+              <button type="button" class="btn ghost" id="downloads-choose" hidden>Cambia cartella</button>
+              <button type="button" class="btn ghost" id="downloads-clean" aria-haspopup="menu"><svg class="ico" aria-hidden="true"><use href="/icons.svg#trash"/></svg>Libera spazio</button>
+            </div>
+          </div>
+        </div>
+        <p class="downloads-notice" id="downloads-notice" role="status"></p>
+        <div id="downloads-list"></div>
+        <p class="muted hidden" id="downloads-empty">Nessun episodio scaricato. Apri una serie e scegli <strong>Scarica</strong> dal menu di un episodio.</p>
+      </div>
+    </section>
+
     <!-- PLAYER -->
     <section id="view-player" class="view hidden">
       <header class="watch-header">
@@ -290,6 +326,35 @@
 
 <div id="episode-menu" class="popover-menu" role="menu" aria-label="Azioni episodio" hidden></div>
 <div id="history-menu" class="popover-menu" role="menu" aria-label="Azioni sulla cronologia" hidden></div>
+<div id="downloads-menu" class="popover-menu" role="menu" aria-label="Libera spazio" hidden></div>
+
+<dialog id="downloads-confirm-dialog" aria-labelledby="downloads-confirm-heading" aria-describedby="downloads-confirm-text">
+  <h2 id="downloads-confirm-heading"></h2>
+  <p id="downloads-confirm-text"></p>
+  <div class="dialog-actions">
+    <button type="button" class="btn danger" value="ok">Elimina</button>
+    <button type="button" class="btn ghost" value="cancel">Annulla</button>
+  </div>
+</dialog>
+
+<dialog id="downloads-volume-dialog" aria-labelledby="downloads-volume-heading">
+  <h2 id="downloads-volume-heading">Dove salvare i download?</h2>
+  <p>Puoi usare la memoria del dispositivo oppure una chiavetta o un disco USB collegato.</p>
+  <div id="downloads-volume-list" class="volume-list"></div>
+  <div class="dialog-actions">
+    <button type="button" class="btn ghost" value="cancel">Annulla</button>
+  </div>
+</dialog>
+
+<dialog id="downloads-move-dialog" aria-labelledby="downloads-move-heading">
+  <h2 id="downloads-move-heading">Spostare i download?</h2>
+  <p id="downloads-move-text"></p>
+  <div class="dialog-actions">
+    <button type="button" class="btn primary" value="move">Sposta</button>
+    <button type="button" class="btn ghost" value="keep">Lascia dove sono</button>
+    <button type="button" class="btn ghost" value="cancel">Annulla</button>
+  </div>
+</dialog>
 
 <dialog id="shortcuts-dialog" aria-labelledby="shortcuts-heading">
   <header>
@@ -374,6 +439,7 @@
 <script src="/player-actions.js"></script>
 <script src="/app.js"></script>
 <script src="/app-library.js"></script>
+<script src="/app-downloads.js"></script>
 <script src="/app-updates.js"></script>
 </body>
 </html>
