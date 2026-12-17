@@ -8,7 +8,7 @@ const test = require('node:test');
 const model = require('../public/anymine/catalog-items');
 const { itemId } = require('../downloads/manager');
 
-const film = { type: 'film', title: 'Stesso titolo', year: 2011, source: 'altadefinizione' };
+const film = { type: 'film', title: 'Stesso titolo', year: 2011, source: 'streamingcommunity' };
 const tv = { ...film, type: 'tv', source: 'eurostreaming' };
 const anime = { id: 'anime', source: 'unity', animeKey: 'unity:42', series: { title: film.title },
   episode: { number: 1.5 }, status: 'done', kind: 'hls', available: true, bytes: 42, progress: 1 };
@@ -87,7 +87,7 @@ test('la libreria separa film, serie, remake e anime e ordina S1 E10 dopo S1 E2'
   assert.doesNotMatch(groups[0].innerHTML, /dl-series-remove/);
   assert.match(rows(groups[2])[0].innerHTML, /Episodio <strong>1\.5/);
   assert.equal(ui.catalogDownloadFor(film), movie);
-  assert.equal(ui.catalogDownloadFor({ ...tv, source: 'altadefinizione' }, 1, 10), ten);
+  assert.equal(ui.catalogDownloadFor({ ...tv, source: 'streamingcommunity' }, 1, 10), ten);
   assert.equal(ui.catalogDownloadFor(tv, 1, 1), null);
   assert.deepEqual(Array.from(ui.catalogDownloadsFor(tv)), [two, ten, next]);
   apply();
@@ -137,6 +137,54 @@ test('badge ed evento seguono coda, avanzamento, errore e rimozione senza duplic
   await ui.downloadRow(row).querySelector('.dl-remove').onclick();
   assert.equal(posts[1].route, '/api/downloads/remove');
   assert.deepEqual(Array.from(posts[1].ids), [row.id]);
+});
+
+test('le fonti di Film e Serie TV cambiano a caldo senza togliere i file locali o riavviare gli errori', async () => {
+  const { ui, state, apply, handlers, posts, catalog } = fixture();
+  const enabled = { film: [film.source], tv: [film.source, tv.source] };
+  ui.anyDomains = { enabledSources: type => enabled[type] };
+  const change = () => handlers['anymine:playback-preference']();
+  const movie = download({ ...film, poster: 'https://cdn.streamingcommunityz.ing/images/film.webp' });
+  const series = { ...tv, source: film.source, sources: [tv.source, film.source] };
+  const episode = download(series);
+  const failed = download(series, 1, 2, { status: 'error' });
+  const other = download(tv, 1, 3, { status: 'error' });
+  const brokenMovie = download({ ...film, title: 'Altro film' }, 1, 1, { status: 'error' });
+  state.view = 'downloads';
+  apply(movie, episode, failed, other, brokenMovie, anime);
+  const group = index => ui.$('#downloads-list').children[index];
+  const row = (index, n = 0) => group(index).querySelector('.dl-rows').children[n];
+  assert.match(group(0).innerHTML, /StreamingCommunity/);
+  const retryMovie = row(2).querySelector('.dl-retry');
+  enabled.film = [];
+  change();
+  assert.match(group(0).innerHTML, /File locale/);
+  assert.doesNotMatch(group(0).innerHTML, /streamingcommunity/i);
+  assert.match(row(2).innerHTML, /Fonte disattivata/);
+  assert.equal(row(2).querySelector('.dl-retry'), null);
+  assert.ok(row(2).querySelector('.dl-remove'));
+  const retryEpisode = row(1, 1).querySelector('.dl-retry');
+  assert.ok(retryEpisode);
+  await retryMovie.onclick();
+  enabled.tv = [tv.source];
+  change();
+  assert.equal(row(1, 1).querySelector('.dl-retry'), null);
+  assert.ok(row(1, 2).querySelector('.dl-retry'));
+  assert.ok(row(3).querySelector('.dl-play'));
+  await retryEpisode.onclick();
+  await ui.retryDownload(failed.id);
+  assert.deepEqual(posts, []);
+  row(0).querySelector('.dl-play').onclick();
+  row(1).querySelector('.dl-play').onclick();
+  assert.deepEqual(catalog, [movie, episode]);
+  assert.equal(ui.catalogDownloadFor(series), episode);
+  assert.deepEqual(Array.from(ui.catalogDownloadsFor(series)), [episode]);
+  enabled.film = [film.source];
+  change();
+  assert.match(group(0).innerHTML, /StreamingCommunity/);
+  assert.equal(row(1, 1).querySelector('.dl-retry'), null);
+  await row(2).querySelector('.dl-retry').onclick();
+  assert.deepEqual(posts, [{ route: '/api/downloads/retry', id: brokenMovie.id }]);
 });
 
 test('Già visti rimuove soltanto i record completi, leggendo i progressi dal rispettivo archivio', async () => {
@@ -195,8 +243,8 @@ test('il primo caricamento desktop aspetta i moduli del catalogo', async () => {
 test('i vecchi download di una serie restano disponibili dalla scheda mista senza cambiare ID sul disco', () => {
   const { ui, state, apply, catalog } = fixture();
   const euro = { ...tv, title: tv.title + ' (Serie TV)', year: undefined, detailPath: '/stesso-titolo/' };
-  const alta = { ...tv, source: 'altadefinizione', detailPath: '/serie-tv/18-stesso-titolo-streaming.html' };
-  const [mixed] = model.merge([alta, euro]);
+  const community = { ...tv, source: 'streamingcommunity', detailPath: '/it/titles/18-stesso-titolo' };
+  const [mixed] = model.merge([community, euro]);
   const first = download(euro);
   const second = download(mixed, 1, 2);
   const original = first.animeKey;
@@ -216,4 +264,25 @@ test('i vecchi download di una serie restano disponibili dalla scheda mista senz
   assert.equal(ui.catalogDownloadFor(euro, 1, 2), null);
   assert.deepEqual(Array.from(ui.catalogDownloadsFor(euro)), []);
   assert.equal(ui.$('#downloads-list').children.length, 2);
+});
+
+test('i download precedenti si aprono offline con gli stessi ID, chiavi su disco e percorsi Eurostreaming', () => {
+  const { ui, apply, catalog, posts } = fixture();
+  const old = 'altadefinizione';
+  const movie = download({ ...film, source: old, detailPath: '/azione/32-stesso-titolo-streaming.html' });
+  const show = download({ ...tv, source: old, detailPath: '/serie-tv/71-stesso-titolo-streaming.html',
+    sources: [old, 'eurostreaming'], detailPaths: { eurostreaming: '/stesso-titolo/' } }, 2, 4);
+  apply(movie, show);
+  const restored = ui.catalogDownloadFor(film);
+  assert.equal(restored.id, movie.id);
+  assert.equal(restored.animeKey, movie.animeKey);
+  assert.equal(restored.series.source, 'streamingcommunity');
+  assert.equal(restored.series.detailPath, undefined);
+  assert.equal(ui.catalogDownloadFor(tv, 2, 4).series.detailPaths.eurostreaming, '/stesso-titolo/');
+  ui.playDownloaded(movie);
+  ui.playDownloaded(show);
+  assert.deepEqual(catalog.map(row => row.id), [movie.id, show.id]);
+  assert.doesNotMatch(JSON.stringify(catalog), /altadefinizione|-streaming\.html/);
+  assert.equal(movie.series.source, old);
+  assert.deepEqual(posts, []);
 });

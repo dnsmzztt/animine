@@ -1,6 +1,6 @@
 'use strict';
 
-/* global $, icon, renderSearchStatus */
+/* global $, icon, renderSearchStatus, state */
 (() => {
   const catalog = window.anyCatalog;
   const { sources, identity, search } = window.anyCatalogItems;
@@ -9,6 +9,16 @@
   let full;
 
   const names = feeds => feeds.map(feed => sources[feed.id]).join(' e ');
+
+  function typesFor(feeds) {
+    const ids = feeds.map(feed => feed.id);
+    const film = catalog.providerOrder('film', ids).length;
+    const tv = catalog.providerOrder('tv', ids).length;
+    return film && tv ? 'all' : film ? 'film' : 'tv';
+  }
+
+  const labels = { all: 'Film e serie TV', film: 'Film', tv: 'Serie TV' };
+  const loadMore = { all: 'Carica altri film e serie TV', film: 'Carica altri film', tv: 'Carica altre serie TV' };
 
   function controls(session) {
     const pending = session.feeds.filter(feed => feed.pending);
@@ -29,7 +39,7 @@
       el.type = 'button';
       el.dataset.amSearch = action;
       if (action === 'retry') el.innerHTML = icon('refresh');
-      el.append(action === 'retry' ? 'Riprova' : 'Carica altri film e serie TV');
+      el.append(action === 'retry' ? 'Riprova' : loadMore[typesFor(feeds)]);
       if (pending.length) el.setAttribute('aria-disabled', 'true');
       el.onclick = () => {
         if (busy(session)) return;
@@ -58,7 +68,7 @@
     if (items.length) {
       const label = document.createElement('div');
       label.className = 'am-search-label';
-      label.textContent = session.source ? sources[session.source] : 'Film e serie TV';
+      label.textContent = session.label;
       root.append(label, ...items.slice(0, 5).map(item => catalog.card(item, true, false, session.source)));
     }
     if (bar.childElementCount) root.append(bar);
@@ -83,7 +93,7 @@
     if (compact) suggest(session, items, bar);
     else {
       session.count = items.length;
-      if (items.length) root.append(catalog.shelf(sources[session.source] || 'Film e serie TV', items, false, session.source));
+      if (items.length) root.append(catalog.shelf(session.label, items, false, session.source));
       if (bar.childElementCount) root.append(bar);
       if (items.length) {
         const heading = document.createElement('h2');
@@ -122,7 +132,7 @@
           feed.items.push(...items);
           feed.page = more.includes(feed.id) ? feed.page + 1 : null;
         }
-      }, () => { feed.failed = true; }).finally(() => {
+      }, () => { if (!signal.aborted) feed.failed = true; }).finally(() => {
         if (signal.aborted) return;
         feed.pending = false;
         draw(session);
@@ -132,8 +142,12 @@
   }
 
   function sessionFor(q, root, box, source) {
-    const feeds = (source ? [source] : window.anyCatalog.providerOrder()).map(id => ({ id, page: 1, items: [] }));
-    return { q, root, box, source, compact: !!box, feeds, count: 0, local: catalog.search(q, source), controller: new AbortController() };
+    const enabled = catalog.providerOrder('all');
+    if (!enabled.includes(source)) source = '';
+    const feeds = (source ? [source] : enabled).map(id => ({ id, page: 1, items: [] }));
+    const label = sources[source] || labels[typesFor(feeds)];
+    const local = feeds.length ? catalog.search(q, source) : [];
+    return { q, root, box, source, label, compact: !!box, feeds, count: 0, local, controller: new AbortController() };
   }
 
   function cancelLive() {
@@ -151,25 +165,54 @@
     load(live, live.feeds);
   }
 
-  function results(q, source) {
-    cancelLive();
+  function startFull(q, source) {
     full?.controller.abort();
     full = sessionFor(q, $('#am-results'), null, source);
     load(full, full.feeds);
   }
 
+  function results(q, source) {
+    cancelLive();
+    startFull(q, source);
+  }
+
+  function refreshFull() {
+    // Una fonte può restare attiva per i film ma non più nella sezione TV
+    // da cui era partita la ricerca. In tal caso togli il vecchio filtro.
+    const selected = full.source && window.anyDiscover.sourceFilter(true);
+    startFull(full.q, full.source === selected ? selected : '');
+    renderSearchStatus();
+  }
+
+  function resumeSearch() {
+    if (!full?.controller.signal.aborted) return;
+    // showView('search') precede anche l'avvio di una ricerca nuova.
+    // In quel caso non rilanciare la vecchia query, nemmeno per un istante.
+    const previous = full;
+    queueMicrotask(() => {
+      if (previous === full && state.view === 'search') refreshFull();
+    });
+  }
+
   $('#gq').addEventListener('input', cancelLive);
   $('#search-dialog').addEventListener('close', cancelLive);
+  document.addEventListener('anymine:playback-preference', () => {
+    if (full) {
+      if (state.view === 'search') refreshFull();
+      else full.controller.abort();
+    }
+    if (live) suggestions(live.q, live.box);
+  });
   document.addEventListener('anymine:catalog', () => {
     for (const session of [live, full]) {
-      if (!session) continue;
+      if (!session?.feeds.length || session.controller.signal.aborted) continue;
       session.local = catalog.search(session.q, session.source);
       draw(session);
     }
-    if (full) renderSearchStatus();
+    if (full && !full.controller.signal.aborted) renderSearchStatus();
   });
   window.anySearch = {
-    suggestions, results, resultCount: () => full?.count || 0, searching: () => busy(full),
+    suggestions, results, resumeSearch, resultCount: () => full?.count || 0, searching: () => busy(full),
     searchIncomplete: () => full?.feeds.some(feed => feed.failed) || false,
   };
 })();

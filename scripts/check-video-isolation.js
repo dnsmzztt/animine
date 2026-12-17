@@ -126,7 +126,7 @@ async function run() {
     if (request.url === host) return html('<iframe src="' + embed + '"></iframe>');
     if (request.url === embed) {
       loads++;
-      return html('<video controls muted playsinline preload="auto" src="data:video/webm;base64,' + green + '"></video>');
+      return html('<video class="jw-video" controls muted playsinline preload="auto" src="data:video/webm;base64,' + green + '"></video>');
     }
     return new Response('', { status: 404 });
   });
@@ -172,6 +172,7 @@ async function run() {
     await frame.executeJavaScript(`
       const branch = document.createElement('article');
       const replacement = document.createElement('video');
+      replacement.className = 'jw-video';
       replacement.muted = true;
       replacement.src = window.reference.currentSrc;
       branch.append(replacement);

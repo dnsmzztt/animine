@@ -80,7 +80,7 @@ async function fixture({ type = 'tv', enabled = true, late = false, offline = fa
   });
   let listen, resolveCaps, notifyFull;
   const caps = new Promise(resolve => { resolveCaps = () => resolve({ downloads: { enabled } }); });
-  const sources = type === 'film' ? ['altadefinizione'] : ['altadefinizione', 'eurostreaming'];
+  const sources = type === 'film' ? ['streamingcommunity'] : ['streamingcommunity', 'eurostreaming'];
   const storage = new Map();
   const context = vm.createContext({
     ...eventTarget(), document, navigator: { onLine: !offline, platform: 'MacIntel' }, AbortController, innerWidth: 1280, innerHeight: 720,
@@ -193,7 +193,7 @@ test('una sola pausa per la serie durante il cambio di fonte, con ripresa su err
   const f = await fixture();
   f.click('am-card-play');
   f.emit('failed');
-  assert.deepEqual(f.selections.map(s => s.source), ['eurostreaming', 'altadefinizione']);
+  assert.deepEqual(f.selections.map(s => s.source), ['eurostreaming', 'streamingcommunity']);
   f.emit('failed', f.selections[0]);
   assert.equal(f.timers.size, 1);
   assert.deepEqual(f.posts, [true]);
@@ -289,7 +289,7 @@ test('i comandi Anime gestiscono la superficie isolata, inclusi seek e schermo i
 });
 
 test('la puntata successiva cambia anche stagione e ignora eventi tardivi della precedente', async () => {
-  const episodes = [1, 2].map(season => ({ season, episode: 1, title: 'Episodio 1', sources: ['altadefinizione'] }));
+  const episodes = [1, 2].map(season => ({ season, episode: 1, title: 'Episodio 1', sources: ['streamingcommunity'] }));
   const f = await fixture({ episodes });
   f.click('am-card-play');
   assert.deepEqual(f.select('#queue-grid').children.map(entry => entry.children[0].title), ['S1 E1', 'S2 E1']);
@@ -365,11 +365,11 @@ test('un errore HLS distrugge il flusso e prova il video isolato prima di cambia
 
 function seriesEpisodes() {
   return [1, 2].map(episode => ({ season: 1, episode, title: 'Episodio ' + episode,
-    sources: ['altadefinizione', 'eurostreaming'] }));
+    sources: ['streamingcommunity', 'eurostreaming'] }));
 }
 
 test('il filtro Eurostreaming prevale sulla preferenza, anche nella coda e al nuovo tentativo', async () => {
-  const f = await fixture({ episodes: seriesEpisodes(), sourceFilter: 'eurostreaming', preferred: 'altadefinizione' });
+  const f = await fixture({ episodes: seriesEpisodes(), sourceFilter: 'eurostreaming', preferred: 'streamingcommunity' });
   assert.equal(f.details[0].source, 'eurostreaming');
   f.click('am-card-play');
   assert.equal(f.select('#am-switch').hidden, true);
@@ -392,12 +392,12 @@ test('la fonte scelta nel lettore non viene sostituita in caso di errore o cambi
   f.click('am-card-play');
   f.click('am-switch');
   f.emit('failed');
-  assert.deepEqual(f.selections.map(s => s.source), ['eurostreaming', 'altadefinizione']);
+  assert.deepEqual(f.selections.map(s => s.source), ['eurostreaming', 'streamingcommunity']);
   f.click('player-retry');
   f.emit('media', undefined, { position: 246, duration: 250, paused: false });
   f.click('nav-next');
-  assert.deepEqual(f.selections.map(s => s.source), ['eurostreaming', 'altadefinizione', 'altadefinizione']);
-  assert.match(f.select('#overlay-text').textContent, /Episodio non disponibile su AltaDefinizione/);
+  assert.deepEqual(f.selections.map(s => s.source), ['eurostreaming', 'streamingcommunity', 'streamingcommunity']);
+  assert.match(f.select('#overlay-text').textContent, /Episodio non disponibile su StreamingCommunity/);
   assert.equal(f.select('#am-switch').hidden, false);
   f.click('am-switch');
   assert.equal(f.selections.at(-1).source, 'eurostreaming');
@@ -857,7 +857,7 @@ test('un MP4 illeggibile passa allo streaming solo con Guarda online e conserva 
   f.emit('media', undefined, { position: 116, duration: 1234, paused: false });
   f.click('am-switch');
   assert.deepEqual(f.selections.map(s => [s.source, s.season, s.episode, s.position]), [
-    ['eurostreaming', 1, 2, 87], ['altadefinizione', 1, 2, 116],
+    ['eurostreaming', 1, 2, 87], ['streamingcommunity', 1, 2, 116],
   ]);
   f.click('btn-player-back');
   assert.deepEqual(f.posts, [true, false]);
@@ -882,4 +882,157 @@ test('da Download un MP4 illeggibile riprova solo il file locale anche con la re
   assert.equal(f.video.src, '/downloads/' + file.id + '/video.mp4');
   f.click('btn-player-back');
   assert.deepEqual([f.details, f.selections, f.posts, f.controls], [[], [], [], []]);
+});
+
+test('un MP4 interrotto trasferisce al video isolato la posizione più recente della stessa puntata', async () => {
+  const f = await fixture({ type: 'tv', withLibrary: true, episodes: seriesEpisodes(), requested: { season: 1, episode: 2 } });
+  f.context.anyProgress.save(f.item, { season: 1, episode: 2, position: 100, duration: 5400 });
+  f.click('am-card-play');
+  f.emit('stream', undefined, { format: 'mp4', url: 'https://test.invalid/title.mp4' });
+  const { id, attempt } = f.selections.at(-1);
+  f.video.duration = 5400;
+  f.video.fire('loadedmetadata');
+  assert.equal(f.video.currentTime, 100);
+  f.video.currentTime = 900.25;
+  f.video.fire('timeupdate');
+  // Un errore del decoder può azzerare il video prima del salvataggio periodico.
+  f.video.currentTime = 0;
+  f.video.duration = NaN;
+  f.video.error = { code: 3 };
+  await f.video.onerror();
+  assert.equal(f.controls.length, 1);
+  assert.deepEqual({ ...f.controls[0] }, { id, attempt, action: 'fallback', position: 900.25, duration: 5400 });
+  assert.equal(f.context.anyProgress.get(f.item, 1, 2).position, 900.25);
+  assert.equal(f.context.anyProgress.get(f.item, 1, 1), null);
+  f.emit('media', undefined, { position: 900.25, duration: 5400, paused: false });
+  assert.equal(f.context.playbackMedia().currentTime, 900.25);
+  assert.equal(f.selections.length, 1);
+  f.click('btn-player-back');
+});
+
+test('il passaggio al video isolato scarta tempi invalidi, conclusi o di una ricerca ancora in corso', async () => {
+  for (const [position, duration, seeking] of [[0, 100], [-1, 100], [100, 100], [101, 100],
+    [NaN, 100], [10, Infinity], [10, 59], [10, 86401], [40, 100, true]]) {
+    const f = await fixture({ type: 'film' });
+    f.click('am-card-play');
+    f.emit('stream', undefined, { format: 'mp4', url: 'https://test.invalid/title.mp4' });
+    const { id, attempt } = f.selections[0];
+    Object.assign(f.video, { duration, currentTime: position, seeking: !!seeking });
+    f.video.fire('loadedmetadata');
+    f.video.error = { code: 3 };
+    await f.video.onerror();
+    assert.deepEqual({ ...f.controls[0] }, { id, attempt, action: 'fallback' });
+    f.click('btn-player-back');
+  }
+});
+
+test('una serie migrata riapre la puntata dalla fonte filtrata senza riutilizzare l’indirizzo dismesso', async () => {
+  const f = await fixture({ withLibrary: true, deferCard: true, episodes: seriesEpisodes() });
+  const previous = { type: 'tv', source: 'altadefinizione', year: 2024, title: 'La gabbia',
+    detailPath: '/serie-tv/28104-la-gabbia-streaming.html' };
+  f.context.anyProgress.importData([{ item: previous, records: [
+    { season: 1, episode: 2, position: 161, duration: 1234, updatedAt: 100 },
+  ] }]);
+  const [entry] = f.context.anyProgress.resume('tv');
+  await f.context.anyOnline.prepare(f.select('#am-card-content'), entry.item, undefined, undefined, 'streamingcommunity');
+  assert.equal(f.details[0].source, 'streamingcommunity');
+  assert.equal(f.details[0].title, previous.title);
+  assert.equal(f.details[0].year, previous.year);
+  assert.doesNotMatch(JSON.stringify(f.details), /altadefinizione|serie-tv|28104/);
+  f.click('am-card-play');
+  assert.equal(f.select('#am-switch').hidden, true);
+  assert.deepEqual(f.selections.map(s => [s.source, s.season, s.episode, s.position]), [
+    ['streamingcommunity', 1, 2, 161],
+  ]);
+  f.click('btn-player-back');
+});
+
+test('gli interruttori TV filtrano scheda, coda e riprova anche da un preferito della fonte spenta', async () => {
+  for (const [allowed, disabled] of [['streamingcommunity', 'eurostreaming'], ['eurostreaming', 'streamingcommunity']]) {
+    const episodes = [...seriesEpisodes(), { season: 1, episode: 3, title: 'Episodio 3', sources: [disabled] }];
+    const f = await fixture({ deferCard: true, episodes, preferred: disabled });
+    f.context.anyDomains.enabledSources = type => type === 'tv' ? [allowed] : [];
+    const detailPaths = { [allowed]: '/attiva/', [disabled]: '/spenta/' };
+    const item = { ...f.item, source: disabled, detailPaths };
+    await f.context.anyOnline.prepare(f.select('#am-card-content'), item, undefined, undefined, disabled);
+    assert.equal(f.details[0].source, allowed);
+    assert.deepEqual([...f.details[0].enabledSources], [allowed]);
+    assert.deepEqual(Object.keys(f.details[0].detailPaths), [allowed]);
+    assert.equal(item.detailPaths[disabled], '/spenta/');
+    f.click('am-card-play');
+    assert.equal(f.select('#am-switch').hidden, true);
+    assert.equal(f.select('#queue-grid').children.length, 2);
+    f.select('#queue-grid').children[1].children[0].click();
+    f.emit('failed');
+    assert.equal(f.selections.length, 2);
+    f.click('player-retry');
+    assert.deepEqual(f.selections.map(s => [s.source, s.episode]), [[allowed, 1], [allowed, 2], [allowed, 2]]);
+    assert.ok(f.selections.every(s => s.enabledSources.join() === allowed));
+    f.click('btn-player-back');
+  }
+});
+
+test('Film e Serie TV senza fonti mantengono dati e file locali, senza richiesta di streaming', async () => {
+  for (const type of ['film', 'tv']) {
+    const f = await fixture({ type, deferCard: true, withLibrary: true });
+    f.context.anyDomains.enabledSources = requested => requested === type ? [] : ['streamingcommunity'];
+    const episode = type === 'tv' ? 3 : 1;
+    f.context.anyProgress.save(f.item, { season: 1, episode, position: 75, duration: 1000 });
+    let selected;
+    f.context.anyPlayer = { openCatalog: (item, row) => { selected = [item.type, row.season, row.episode]; } };
+    await f.context.anyOnline.prepare(f.select('#am-card-content'), f.item);
+    const message = f.select('#am-watch').children[0].textContent;
+    assert.match(message, /Nessuna fonte attiva/);
+    assert.match(message, type === 'tv' ? /serie TV/ : /film/);
+    f.click('am-card-local');
+    assert.deepEqual(selected, [type, 1, episode]);
+    assert.equal(f.context.anyProgress.latest(f.item).position, 75);
+    assert.deepEqual([f.details, f.selections, f.posts], [[], [], []]);
+  }
+});
+
+test('il download resta riproducibile anche se tutte le fonti della sua sezione sono spente', async () => {
+  for (const type of ['film', 'tv']) {
+    const f = await fixture({ type, deferCard: true });
+    f.context.anyDomains.enabledSources = () => [];
+    const file = catalogFile(f.item);
+    f.files.push(file);
+    await f.context.refreshDownloads();
+    await f.context.anyOnline.prepare(f.select('#am-card-content'), f.item);
+    f.click('am-card-play');
+    assert.equal(f.video.src, '/downloads/' + file.id + '/video.mp4');
+    assert.equal(f.select('#am-switch').hidden, true);
+    f.video.onerror();
+    await settle();
+    assert.notEqual(f.select('#player-retry').textContent, 'Guarda online');
+    assert.deepEqual([f.details, f.selections, f.controls, f.posts], [[], [], [], []]);
+    f.click('btn-player-back');
+  }
+});
+
+test('il cambio di fonti in visione mantiene la posizione e non tenta la fonte rimossa', async () => {
+  const f = await fixture({ deferCard: true, episodes: seriesEpisodes(), withLibrary: true });
+  let active = ['streamingcommunity', 'eurostreaming'];
+  f.context.anyDomains.enabledSources = type => type === 'tv' ? active : [];
+  await f.context.anyOnline.prepare(f.select('#am-card-content'), f.item);
+  f.click('am-card-play');
+  const first = f.selections[0];
+  assert.equal(first.source, 'streamingcommunity');
+  f.emit('media', first, { position: 145, duration: 1800, paused: false, volume: 1 });
+  active = ['eurostreaming'];
+  f.context.document.fire('anymine:playback-preference');
+  assert.equal(f.selections[1].source, 'eurostreaming');
+  assert.equal(f.selections[1].position, 145);
+  assert.equal(f.select('#am-switch').hidden, true);
+  f.emit('failed', first);
+  f.emit('failed');
+  assert.equal(f.selections.length, 2);
+  f.click('player-retry');
+  assert.equal(f.selections[2].source, 'eurostreaming');
+  active = [];
+  f.context.document.fire('anymine:playback-preference');
+  assert.match(f.select('#overlay-text').textContent, /Nessuna fonte attiva/);
+  assert.equal(f.selections.length, 3);
+  assert.equal(f.context.anyProgress.latest(f.item).position, 145);
+  f.click('btn-player-back');
 });

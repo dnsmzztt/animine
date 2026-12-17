@@ -95,7 +95,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (desktopCatalog() && route === '/api/preview-catalog' && req.method === 'GET') {
       const source = url.searchParams.get('source');
-      if (source !== 'eurostreaming' && source !== 'altadefinizione') {
+      if (source !== 'eurostreaming' && source !== 'streamingcommunity') {
         return sendJson(res, 400, { error: 'Fonte non valida.' });
       }
       const catalog = await sources.domains.catalog(source);

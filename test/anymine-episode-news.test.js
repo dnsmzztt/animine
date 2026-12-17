@@ -9,16 +9,16 @@ const model = require('../public/anymine/catalog-items');
 const script = name => fs.readFileSync(path.join(__dirname, '../public/anymine', name + '.js'), 'utf8');
 const settle = () => new Promise(resolve => setImmediate(resolve));
 const tv = { source: 'eurostreaming', type: 'tv', title: 'Ritorno', year: 2022, detailPath: '/ritorno/' };
-const film = { ...tv, type: 'film', source: 'altadefinizione' };
+const film = { ...tv, type: 'film', source: 'streamingcommunity' };
 const ep = (season, episode) => ({ season, episode });
 
 // Richieste e timer controllati, con gli stessi progressi e le stesse chiavi dell'app.
-async function fixture({ storage = new Map(), latest = ep(1, 4), favorites = [film, tv] } = {}) {
+async function fixture({ storage = new Map(), latest = ep(1, 4), favorites = [film, tv], enabledSources } = {}) {
   const handlers = new Map(), delays = new Set(), notices = [], requests = [], dots = [];
   let tick, redraws = 0;
   const state = { player: null, view: 'discover' };
   const ctx = vm.createContext({
-    state, navigator: { onLine: true }, anyCatalogItems: model,
+    state, navigator: { onLine: true }, anyCatalogItems: model, anyDomains: { enabledSources },
     localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) },
     document: { addEventListener: (type, fn) => handlers.set(type, fn) },
     setInterval(fn, ms) { assert.equal(ms, 30 * 60_000); tick = fn; },
@@ -144,4 +144,48 @@ test('nessuna regressione su risposte vuote, in ritardo o non valide, offline e 
   f.state.player = null;
   await f.check(ep(1, 5));
   assert.equal(f.notices.length, 1);
+});
+
+test('le novità TV usano solo le fonti attive e non modificano i percorsi dei preferiti', async () => {
+  const item = { ...tv, sources: ['eurostreaming', 'streamingcommunity'], detailPaths: {
+    eurostreaming: '/ritorno/', streamingcommunity: '/it/titles/10-ritorno',
+  } };
+  let active = ['streamingcommunity'];
+  const f = await fixture({ favorites: [item], enabledSources: type => type === 'tv' ? active : [] });
+  assert.equal(f.requests.length, 1);
+  assert.deepEqual([...f.requests[0].enabledSources], active);
+  assert.equal(f.requests[0].source, 'streamingcommunity');
+  assert.deepEqual(Object.keys(f.requests[0].detailPaths), active);
+  assert.equal(item.detailPaths.eurostreaming, '/ritorno/');
+  active = [];
+  f.fire('playback-preference');
+  await f.flush();
+  await f.check(ep(1, 5));
+  assert.equal(f.requests.length, 1);
+  assert.equal(f.notices.length, 0);
+  active = ['eurostreaming'];
+  f.fire('playback-preference');
+  await f.flush();
+  assert.deepEqual(Object.keys(f.requests.at(-1).detailPaths), active);
+  assert.equal(f.notices.length, 1);
+  assert.equal(f.news.fresh(item).episode, 5);
+});
+
+test('una verifica in ritardo non notifica puntate di una fonte spenta durante la richiesta', async () => {
+  let active = ['eurostreaming'];
+  const f = await fixture({ enabledSources: () => active });
+  let finish;
+  const pending = f.check(() => new Promise(resolve => { finish = resolve; }));
+  active = [];
+  f.fire('playback-preference');
+  finish(ep(1, 6));
+  await pending;
+  await f.flush();
+  assert.equal(f.requests.length, 2);
+  assert.deepEqual(f.notices, []);
+  assert.equal(f.news.fresh(tv), null);
+  active = ['streamingcommunity'];
+  f.fire('playback-preference');
+  await f.check(ep(1, 5));
+  assert.equal(f.news.fresh(tv).episode, 5);
 });

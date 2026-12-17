@@ -38,6 +38,10 @@
     if (download.hidden) return;
     const entry = downloaded(s.item, s.row);
     const status = entry && downloadState(entry);
+    if (status === 'error' && window.downloadSourceEnabled?.(entry) === false) {
+      download.hidden = true;
+      return;
+    }
     const label = ({ done: 'Scaricato', queued: 'In coda', downloading: 'In download',
       missing: 'Disco scollegato', error: 'Riprova download' })[status] || 'Scarica';
     download.title = label;
@@ -49,7 +53,7 @@
     const s = session;
     if (!s?.downloadable || !s.video || download.hidden || download.disabled) return;
     const entry = downloaded(s.item, s.row);
-    if (entry) return downloadState(entry) === 'error' && retryDownload(entry.id);
+    if (entry) return downloadState(entry) === 'error' && window.downloadSourceEnabled?.(entry) !== false && retryDownload(entry.id);
     const token = s.attempt;
     s.enqueuing = true;
     updateDownload();
@@ -242,14 +246,44 @@
     s.ready = false;
   }
 
-  function available(row) {
-    const preferred = window.anyDomains.preferredSource();
+  function enabledFor(type) {
+    const enabled = window.anyDomains?.enabledSources?.(type);
+    if (enabled === undefined) return null;
+    return Array.isArray(enabled) ? [...new Set(enabled)].filter(source => Object.hasOwn(sources, source) &&
+      (type === 'tv' || source === 'streamingcommunity')) : [];
+  }
+  function inactive(type) {
+    return type === 'film' ? 'Nessuna fonte attiva per i film.' : 'Nessuna fonte attiva per le serie TV.';
+  }
+  function available(row, type) {
+    const enabled = enabledFor(type);
+    if (enabled) return enabled.filter(source => row.sources.includes(source));
+    const preferred = window.anyDomains?.preferredSource?.(type);
     return [...row.sources].sort((a, b) => Number(b === preferred) - Number(a === preferred));
   }
+  function refreshOrder(s) {
+    if (!s.local && !s.partialList) s.order = available(s.row, s.item.type);
+  }
+
+  document.addEventListener('anymine:playback-preference', event => {
+    const s = session;
+    const sourceType = event.detail?.type || s?.item.type;
+    if (!['film', 'tv'].includes(sourceType)) return;
+    const enabledSources = enabledFor(sourceType);
+    if (!enabledSources) return;
+    viewer?.stop?.({ sourceType, enabledSources, keepFullscreen: true }).catch(() => {});
+    if (!s || s.local || s.item.type !== sourceType) return;
+    refreshOrder(s);
+    updateDownload();
+    change.hidden = s.offline || !s.order.some(source => source !== s.source);
+    if (s.offline || s.failed || s.order.includes(s.source)) return;
+    failed();
+  });
 
   function failed() {
     const s = session;
     if (!s || s.failed) return;
+    refreshOrder(s);
     const alternative = !s.offline && !s.pinned && s.order.find(source => !s.tried.has(source));
     if (alternative) return start(alternative, true);
     s.failed = true;
@@ -261,12 +295,13 @@
     change.hidden = s.offline || (!s.local && !s.order.some(source => source !== s.source));
     const message = s.offline ? 'Download non disponibile. Controlla il disco o scarica nuovamente il video.' :
       s.local ? 'Impossibile riprodurre questo file. Prova con un altro video.' :
+      enabledFor(s.item.type)?.length === 0 ? inactive(s.item.type) :
       missing ? 'Episodio non disponibile su ' + sources[s.source] + '.' :
       'Video non disponibile su ' + sources[s.source] + '. Riprova tra poco.';
     playerError(message);
     if (s.offline && s.order.length) $('#player-retry').textContent = 'Guarda online';
     $('#player-retry').classList.toggle('hidden', missing && !s.desktopFull);
-    if (missing && !s.desktopFull) change.focus();
+    if (missing && !s.desktopFull && !change.hidden) change.focus();
   }
 
   function current(s, token) {
@@ -340,6 +375,7 @@
       },
       retry() {
         if (s.local) return s.local.change();
+        refreshOrder(s);
         if (s.offline) {
           if (!s.order.length) return s.select(s.idx);
           // Un file illeggibile non deve avviare traffico di rete senza un clic.
@@ -356,6 +392,7 @@
   async function start(source, fallback) {
     const s = session;
     release(s);
+    refreshOrder(s);
     const { item, id, row } = s;
     const { season, episode } = row;
     const record = progress.get(item, season, episode);
@@ -367,10 +404,12 @@
     s.mediaAdapter = adapter(s);
     const token = s.attempt;
     s.resume = record && !record.completed ? record : null;
-    display(s, (fallback ? 'Cambio automatico · ' : '') + sources[source]);
+    display(s, (fallback ? 'Cambio automatico · ' : '') + (sources[source] || inactive(item.type)));
     window.setOnlineStreamingPause?.(true);
     if (!s.order.includes(source)) return failed();
+    const enabled = enabledFor(item.type);
     const ok = await viewer.play({ id, source, season, episode, attempt: token, bounds: bounds(),
+      ...(enabled ? { enabledSources: enabled } : {}),
       position: s.resume?.position || 0, duration: record?.duration || 0 }).catch(() => false);
     if (!ok && current(s, token)) failed();
   }
@@ -390,6 +429,13 @@
       paused: video.paused, volume: video.volume, muted: video.muted };
   }
 
+  function fallbackPoint(saved) {
+    const { position, duration, completed } = saved || {};
+    if (completed || !Number.isFinite(duration) || duration < 60 || duration > 86400 ||
+        !Number.isFinite(position) || position <= 0 || position >= duration) return;
+    return { position, duration };
+  }
+
   function stream(s, event) {
     if (s.video || s.fallback) return;
     const token = s.attempt;
@@ -407,12 +453,18 @@
         failed();
         return;
       }
+      refreshOrder(s);
+      if (!s.order.includes(s.source)) return failed();
       s.fallback = true;
+      // Il decoder può aver già azzerato currentTime e duration. Conserva
+      // l'ultimo aggiornamento valido, anche fra due salvataggi periodici.
+      if (video.error && !video.seeking && s.ready && fallbackPoint(s.media)) save(s, s.media);
       release(s);
+      const resume = !s.completed && fallbackPoint(s.last || s.resume);
       s.mediaAdapter = adapter(s);
       $('#player-overlay').classList.remove('hidden');
       resize();
-      const ok = await viewer.control({ id: s.id, attempt: token, action: 'fallback' }).catch(() => false);
+      const ok = await viewer.control({ id: s.id, attempt: token, action: 'fallback', ...resume }).catch(() => false);
       if (current(s, token) && !ok && !s.media) failed();
     };
     function sync(force = false) {
@@ -444,7 +496,7 @@
     };
     video.onpause = video.onended = video.onseeked = () => sync(true);
     video.onerror = fallback;
-    s.loadTimer = setTimeout(fallback, 25000);
+    s.loadTimer = setTimeout(fallback, s.local || s.offline ? 25000 : 8000);
     try {
       if (event.format === 'hls' && window.Hls?.isSupported()) {
         const hls = s.hls = new Hls({ maxBufferLength: 30 });
@@ -463,6 +515,7 @@
   change.onclick = () => {
     if (!session) return;
     if (session.local) return session.local.change();
+    refreshOrder(session);
     const other = session.order.find(source => source !== session.source);
     if (other) {
       session.pinned = true;
@@ -524,7 +577,8 @@
         return [['x', 'Annulla download', () => removeDownloads([file.id], 'Download annullato'), true]];
       }
       return [
-        status === 'error' && ['refresh', 'Riprova download', () => retryDownload(file.id)],
+        status === 'error' && window.downloadSourceEnabled?.(file) !== false &&
+          ['refresh', 'Riprova download', () => retryDownload(file.id)],
         ['trash', 'Elimina download', () => removeDownloads([file.id], 'Download eliminato'), true],
       ].filter(Boolean);
     }
@@ -628,16 +682,23 @@
     message.setAttribute('role', 'status');
     message.textContent = 'Controllo disponibilità…';
     area.replaceChildren(message);
-    // item.source è anche la prima voce di un titolo aggregato. Solo un filtro
-    // esplicito limita la ricerca degli episodi a un singolo catalogo.
-    const filter = Object.hasOwn(sources, sourceFilter) ? sourceFilter : null;
-    const list = fromDownloads || navigator.onLine === false ? null : await viewer?.details({
+    // La provenienza del preferito non è un filtro. Conserva tutti i percorsi
+    // salvati, ma invia al desktop soltanto quelli utilizzabili in questa sezione.
+    const enabled = enabledFor(item.type);
+    const filter = Object.hasOwn(sources, sourceFilter) && (!enabled || enabled.includes(sourceFilter)) ? sourceFilter : null;
+    const allowed = filter ? [filter] : enabled;
+    const paths = item.detailPaths || { [item.source]: item.detailPath };
+    const detailPaths = allowed ? Object.fromEntries(Object.entries(paths).filter(([id]) => allowed.includes(id))) : paths;
+    const list = fromDownloads || navigator.onLine === false || allowed?.length === 0 ? null : await viewer?.details({
       type: item.type, title: item.title, year: item.year, poster: item.poster,
-      ...(filter ? { source: filter } : {}), detailPaths: item.detailPaths || { [item.source]: item.detailPath } }).catch(() => null);
+      ...(allowed?.length === 1 ? { source: allowed[0] } : {}), ...(enabled ? { enabledSources: allowed } : {}),
+      detailPaths }).catch(() => null);
     if (generation !== revision || !area.isConnected) return;
+    if (enabled && enabled.join() !== enabledFor(item.type)?.join()) return;
     if (list?.metadata) onMetadata?.(list.metadata);
-    episodes = (filter ? list?.episodes?.filter(row => row.sources.includes(filter))
-      .map(row => ({ ...row, sources: [filter] })) : list?.episodes) || [];
+    episodes = list?.episodes || [];
+    if (allowed) episodes = episodes.map(row => ({ ...row, sources: allowed.filter(id => row.sources.includes(id)) }))
+      .filter(row => row.sources.length);
     if (!episodes.length) {
       partialList = true;
       episodes = (window.catalogDownloadsFor?.(item) || []).map(file =>
@@ -645,6 +706,10 @@
     }
     if (!episodes.length) {
       renderSummary();
+      if (allowed?.length === 0) {
+        message.textContent = inactive(item.type) + ' Controlla le impostazioni in Fonti.';
+        return;
+      }
       message.textContent = filter ? 'Streaming non disponibile su ' + sources[filter] + '.' : 'Streaming non disponibile.';
       const retry = document.createElement('button');
       retry.className = 'btn ghost';
@@ -685,14 +750,14 @@
       bindLocal(row, nextEpisode());
       const record = progress.get(item, row.season, row.episode);
       const resume = record && !record.completed;
-      const order = available(row);
+      const order = available(row, item.type);
       const selected = sources[order[0]];
       const offline = onDisk(downloaded(item, row));
-      message.textContent = offline ? 'Disponibile offline' : partialList ? 'Download non disponibile' : selected;
-      play.disabled = partialList && !offline;
+      message.textContent = offline ? 'Disponibile offline' : partialList ? 'Download non disponibile' : selected || inactive(item.type);
+      play.disabled = (partialList || !order.length) && !offline;
       const origin = window.anyCatalog?.sourceBadges && modal.querySelector('.series-source');
       if (origin) origin.innerHTML = window.anyCatalog.sourceBadges({ ...item, sources: order });
-      message.hidden = !offline && !partialList && !!origin;
+      message.hidden = !offline && !partialList && !!origin && !!order.length;
       const text = resume ? 'Riprendi da ' + fmtTime(record.position) : record?.completed ? 'Riguarda' : 'Guarda';
       play.innerHTML = icon('player-play-filled');
       play.append(text + (tv ? ' · S' + row.season + ' E' + row.episode : ''));
@@ -839,7 +904,7 @@
       if (session?.hasNext !== false) select(episodes.indexOf(row) + 1);
     }
     function begin(preferred = filter, pinned = !!filter) {
-      const order = available(row);
+      const order = available(row, item.type);
       const file = downloaded(item, row);
       const offline = onDisk(file);
       const next = nextEpisode();
@@ -863,7 +928,7 @@
     }
     play.onclick = () => begin();
     area.append(play);
-    if (partialList && !fromDownloads && viewer?.details) {
+    if (partialList && !fromDownloads && viewer?.details && allowed?.length !== 0) {
       const reload = document.createElement('button');
       reload.className = 'btn ghost';
       reload.textContent = 'Ricarica scheda';

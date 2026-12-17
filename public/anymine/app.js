@@ -64,7 +64,7 @@
     sources.onclick = () => {
       const type = state.view === 'catalog' ? catalog.currentType() :
         state.view === 'sample' ? detail.item.type : state.view === 'discover' ? category : null;
-      window.anyDomains.open(['film', 'tv'].includes(type) ? 'catalog' : state.source);
+      window.anyDomains.open(['film', 'tv'].includes(type) ? type : state.source);
     };
     $('#main').insertAdjacentHTML('afterbegin', `
       <section id="view-discover" class="view hidden">
@@ -126,6 +126,7 @@
   }
 
   function onView(name) {
+    if (name === 'search') window.anySearch.resumeSearch();
     document.body.classList.toggle('am-landing', name === 'discover' || name === 'home');
     const current = name === 'catalog' ? catalog.currentType() : name === 'sample' ? detail.item.type :
       name === 'discover' ? category : ['home', 'releases', 'top', 'detail'].includes(name) ? 'anime' : null;
@@ -194,7 +195,7 @@
 
   function posterFor(item, wide = false) {
     const url = wide ? item.backdrop || item.poster : item.poster || item.backdrop;
-    return `<img class="poster" loading="lazy" referrerpolicy="no-referrer" src="${esc(url || '/app-mark.png')}" alt="">`;
+    return `<img class="poster" loading="lazy" referrerpolicy="no-referrer" src="${esc(catalog.imageUrl(url) || '/app-mark.png')}" alt="">`;
   }
 
   function editProgress(action, message) {

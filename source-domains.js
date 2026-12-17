@@ -5,14 +5,15 @@ const net = require('node:net');
 const bundled = require('./source-pools.json');
 const manifestURL = 'https://raw.githubusercontent.com/dnsmzztt/anymine/main/source-pools.json';
 const directory = 'https://www.animesaturn.me/';
-const paths = { unity: '/api/top-anime', saturn: '/rss/episodes', eurostreaming: '/', altadefinizione: '/' };
+const paths = { unity: '/api/top-anime', saturn: '/rss/episodes', eurostreaming: '/', streamingcommunity: '/' };
 const hosts = {
   unity: /^(?:www\.)?animeunity\.[a-z]{2,24}$/,
   saturn: /^(?:www\.)?(?:animesaturn|animemars)\.[a-z]{2,24}$/,
   eurostreaming: /^(?:www\.)?(?:evrstrmng\.lat|(?:eurostream|eurostreaming)\.[a-z]{2,24})$/,
-  altadefinizione: /^(?:www\.)?altadefinizionex?\.[a-z]{2,24}$/,
+  streamingcommunity: /^(?:www\.)?streamingcommunityz?\.[a-z]{2,24}$/,
 };
 const sources = Object.keys(paths);
+const community = 'streamingcommunity';
 const maxOrigins = 6;
 const probeOptions = { maxRedirects: 0, timeout: 3500, maxBytes: 2 * 1024 * 1024 };
 const redirectStatuses = new Set([301, 302, 303, 307, 308]);
@@ -93,11 +94,28 @@ function networkReason(error) {
   return 'Connessione non riuscita';
 }
 
+// Gli errori di trasporto possono arrivare da Node, da fetch o da un evento
+// di navigazione di Electron. Un annullamento o un rifiuto HTTP non è un guasto.
+function canFailover(error, status) {
+  if (Number.isInteger(status) && status > 0) return status >= 500 && status < 600;
+  if (!error || error.name === 'AbortError' || error.code === 'ABORT_ERR' || error.code === -3) return false;
+  if (error.name === 'TimeoutError') return true;
+  const code = error.code ?? error.cause?.code;
+  if (Number.isInteger(code)) {
+    return [-7, -21, -100, -101, -102, -103, -104, -105, -106, -107, -109, -118, -137, -356].includes(code) ||
+      (code <= -200 && code >= -219);
+  }
+  if (/^(?:ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ENETDOWN|EPIPE|EPROTO|CERT_HAS_EXPIRED|ERR_TLS_\w+|ERR_SSL_\w+|UND_ERR_(?:CONNECT_TIMEOUT|SOCKET|HEADERS_TIMEOUT))$/.test(code)) return true;
+  const chromium = error.message?.match(/\bnet::(ERR_[A-Z_]+)\b/)?.[1] || code;
+  return /^ERR_(?:CONNECTION_(?:RESET|CLOSED|REFUSED|ABORTED|FAILED|TIMED_OUT)|NAME_(?:NOT_RESOLVED|RESOLUTION_FAILED)|ADDRESS_UNREACHABLE|TIMED_OUT|NETWORK_CHANGED|INTERNET_DISCONNECTED|QUIC_PROTOCOL_ERROR|HTTP2_PROTOCOL_ERROR|SSL_\w+|CERT_\w+)$/.test(chromium);
+}
+
 function createDomainRegistry(read, saved = {}, persist = () => {}) {
   const state = {};
   const lists = {};
   const catalogs = new Map();
   const pending = new Map();
+  const listeners = new Set();
   let refreshing;
   let refreshedAt = 0;
 
@@ -132,21 +150,34 @@ function createDomainRegistry(read, saved = {}, persist = () => {}) {
     rebuild(source);
   }
 
+  function onCatalogOrigin(listener) {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  }
+
   function save(source, origin, list = lists[source]) {
     const entry = state[source];
-    if (origin === entry.origin && list === lists[source]) return;
+    const changed = origin !== entry.origin;
+    if (!changed && list === lists[source]) return;
     persist(source, origin, list);
     lists[source] = list;
     entry.origin = origin;
     rebuild(source);
+    if (source === community && origin && changed) {
+      for (const listener of listeners) {
+        try { listener(origin); } catch { /* La finestra può essere già chiusa. */ }
+      }
+    }
   }
 
-  async function probe(source, initial, signal) {
+  async function probe(source, initial, signal, unavailable) {
     let origin = initial;
     const seen = new Set();
     const options = { ...probeOptions, signal };
-    if (paths[source] === '/') Object.assign(options, { source, timeout: 7500 });
+    if (paths[source] === '/') Object.assign(options, { source, timeout: source === community ? 3000 : 7500 });
     while (!signal.aborted && seen.size < 4 && !seen.has(origin)) {
+      // Non rientrare nel dominio appena fallito attraverso un reindirizzamento.
+      if (origin === unavailable) return { reason: 'Dominio non raggiungibile' };
       seen.add(origin);
       const response = await read(origin + paths[source], options);
       const catalog = catalogInfo(source, response, origin);
@@ -160,21 +191,24 @@ function createDomainRegistry(read, saved = {}, persist = () => {}) {
     return { reason: signal.aborted ? 'Tempo di attesa scaduto' : 'Troppi reindirizzamenti' };
   }
 
-  async function verify(source, manual, full) {
+  async function verify(source, manual, full, unavailable, suggested) {
     const entry = state[source], list = lists[source];
-    const signal = AbortSignal.timeout(9000);
+    const signal = AbortSignal.timeout(unavailable ? 5000 : 9000);
     const options = manual ? [manual] : entry.pool.map(row => row.origin);
+    if (suggested) options.unshift(suggested);
     const results = new Map();
+    if (unavailable) results.set(unavailable, { ok: false, reason: 'Connessione non riuscita' });
     async function attempt() {
       let first = null;
       for (const candidate of options) {
         if (signal.aborted) break;
         if (results.has(candidate)) continue;
         let result;
-        try { result = await probe(source, candidate, signal); }
+        try { result = await probe(source, candidate, signal, unavailable); }
         catch (error) { result = { reason: networkReason(error) }; }
         const { origin, reason, items } = result;
-        results.set(candidate, { ok: Boolean(origin), reason, items });
+        const redirectTo = source === community && origin !== candidate ? origin : undefined;
+        results.set(candidate, { ok: Boolean(origin), reason, redirectTo, items: redirectTo ? undefined : items });
         if (origin) {
           results.set(origin, { ok: true, items });
           first ||= origin;
@@ -202,7 +236,7 @@ function createDomainRegistry(read, saved = {}, persist = () => {}) {
       catalogs.delete(manual);
       const reason = results.get(manual)?.reason;
       const row = entry.pool.find(item => item.origin === manual);
-      if (row) Object.assign(row, { checkedAt: Date.now(), ok: false, reason });
+      if (row) Object.assign(row, { checkedAt: Date.now(), ok: false, reason, redirectTo: undefined });
       if (entry.origin === manual) Object.assign(entry, { checkedAt: Date.now(), ok: false });
       throw new Error('Il dominio indicato non ha restituito il catalogo della fonte.' + (reason ? ' ' + reason + '.' : ''));
     }
@@ -220,7 +254,7 @@ function createDomainRegistry(read, saved = {}, persist = () => {}) {
       if (!result) continue;
       if (result.items) catalogs.set(row.origin, result.items);
       else catalogs.delete(row.origin);
-      Object.assign(row, { checkedAt: now, ok: result.ok, reason: result.reason });
+      Object.assign(row, { checkedAt: now, ok: result.ok, reason: result.reason, redirectTo: result.redirectTo });
     }
     Object.assign(entry, { checkedAt: now, ok: Boolean(origin) });
     return { ...entry };
@@ -231,7 +265,7 @@ function createDomainRegistry(read, saved = {}, persist = () => {}) {
     if (!sources.includes(source)) throw new Error('Fonte sconosciuta.');
     while (pending.has(source)) {
       const previous = pending.get(source);
-      if (share && (previous.share === share || previous.share === 'all')) return previous.task;
+      if (share && (previous.share === share || (share === 'first' && previous.share === 'all'))) return previous.task;
       await previous.task.catch(() => {});
     }
     const task = Promise.resolve().then(work).finally(() => pending.delete(source));
@@ -243,17 +277,47 @@ function createDomainRegistry(read, saved = {}, persist = () => {}) {
     if (!sources.includes(source)) throw new Error('Fonte sconosciuta.');
     const manual = candidate === undefined || candidate === '' ? null : providerOrigin(source, candidate);
     const entry = state[source];
-    if (!force && !manual && Date.now() - entry.checkedAt < (entry.ok ? 3600000 : 60000)) return { ...entry };
+    const active = pending.get(source);
+    if (!force && !manual && typeof active?.share === 'string' && active.share.startsWith('switch:')) return active.task;
+    // Una connessione interrotta non deve rendere inutile il pulsante Riprova
+    // per un minuto. Non ridurre l'intervallo in presenza di un rifiuto HTTP.
+    const temporary = paths[source] === '/' && entry.pool.length && entry.pool.every(row =>
+      ['Connessione non riuscita', 'Tempo di attesa scaduto', 'Dominio non raggiungibile'].includes(row.reason));
+    const ttl = entry.ok ? 3600000 : temporary ? 5000 : 60000;
+    if (!force && !manual && Date.now() - entry.checkedAt < ttl) return { ...entry };
     return schedule(source, () => verify(source, manual, force), manual ? false : force ? 'all' : 'first');
   }
 
+  // Una richiesta fallita invalida la scelta anche prima della scadenza
+  // della cache. Ricerche e schede simultanee condividono la stessa verifica.
+  async function failover(source, failedOrigin, location) {
+    if (source !== community) throw new Error('Fonte non valida.');
+    const failed = providerOrigin(source, failedOrigin);
+    let suggested;
+    if (location) {
+      // Un redirect suggerisce solo il dominio. Non trasferire path, parametri
+      // o dati di sessione alla destinazione senza verificarne la home.
+      try {
+        suggested = providerOrigin(source, new URL(location, failed).href, true);
+      } catch { return { ...state[source], ok: false }; }
+      if (suggested === failed) return { ...state[source], ok: false };
+    }
+    return schedule(source, () => {
+      const current = state[source];
+      // Una scelta manuale o un'altra richiesta potrebbe aver già risolto il problema.
+      if (current.origin !== failed || !current.ok) return { ...current };
+      return verify(source, null, false, failed, suggested);
+    }, 'switch:' + failed);
+  }
+
   async function catalog(source) {
-    if (source !== 'eurostreaming' && source !== 'altadefinizione') throw new Error('Fonte non valida.');
+    if (source !== 'eurostreaming' && source !== 'streamingcommunity') throw new Error('Fonte non valida.');
     // Condivide il controllo già in corso all'avvio senza ripetere il GET.
     const { origin, ok, checkedAt } = await check(source);
     const rows = (ok && catalogs.get(origin)) || [];
     const items = source === 'eurostreaming' ? rows.filter(item => item.type === 'tv') : rows;
-    return { source, items, ok: items.length > 0, checkedAt };
+    return { source, items, ok: items.length > 0, checkedAt,
+      ...(source === community && items.length ? { origin } : {}) };
   }
 
   function remove(source, candidate) {
@@ -263,7 +327,7 @@ function createDomainRegistry(read, saved = {}, persist = () => {}) {
       if (!list.manual.includes(removed)) throw new Error('Puoi rimuovere soltanto gli indirizzi aggiunti manualmente.');
       const active = removed === entry.origin;
       const next = entry.pool.filter(row => row.origin !== removed);
-      const selected = next.find(row => row.ok) || (paths[source] === '/' ? null : next[0]);
+      const selected = next.find(row => row.ok && !row.redirectTo) || (paths[source] === '/' ? null : next[0]);
       save(source, active ? selected?.origin || null : entry.origin,
         { ...list, manual: list.manual.filter(origin => origin !== removed) });
       if (active) Object.assign(entry, { ok: selected?.ok ?? null, checkedAt: selected?.checkedAt ?? 0 });
@@ -275,8 +339,17 @@ function createDomainRegistry(read, saved = {}, persist = () => {}) {
     try {
       const response = await read(manifestURL, { maxRedirects: 0, maxBytes: 16384, timeout: 3000 });
       if (response.status !== 200 || Buffer.byteLength(response.text) > 16384) return;
-      const data = parseManifest(JSON.parse(response.text));
+      // Anche un elenco precedente continua ad aggiornare Anime ed Eurostreaming.
+      // Se la voce nuova non è compatibile conserva l'ultimo elenco valido della fonte.
+      const raw = JSON.parse(response.text);
+      if (!raw || typeof raw !== 'object' || Object.keys(raw).length !== sources.length) return;
+      if (!Object.hasOwn(raw, 'streamingcommunity') && !Object.hasOwn(raw, 'altadefinizione')) return;
+      let community;
+      try { community = readPool('streamingcommunity', raw.streamingcommunity); } catch { /* Mantieni i candidati verificati. */ }
+      const data = parseManifest({ unity: raw.unity, saturn: raw.saturn,
+        eurostreaming: raw.eurostreaming, streamingcommunity: community || [] });
       await Promise.all(sources.map(key => schedule(key, () => {
+        if (key === 'streamingcommunity' && !community) return false;
         const list = lists[key];
         const remote = data[key].filter(url => !basePools[key].includes(url));
         if (JSON.stringify(list.remote) === JSON.stringify(remote)) return false;
@@ -286,15 +359,40 @@ function createDomainRegistry(read, saved = {}, persist = () => {}) {
     } catch { /* La lista pubblica può non esistere ancora. Usa l'ultima copia valida. */ }
   }
 
+  async function refreshCommunity() {
+    // All'avvio rendi disponibile il primo catalogo valido senza aspettare
+    // che scadano anche le richieste ai vecchi domini non più attivi.
+    const since = Date.now();
+    const first = await schedule(community, () => verify(community, null, false), 'first');
+    if (!first.ok) return;
+    const signal = AbortSignal.timeout(5000);
+    for (const row of first.pool) {
+      if (row.checkedAt >= since || row.origin === first.origin) continue;
+      const current = state[community];
+      if (signal.aborted || current.checkedAt !== first.checkedAt || current.origin !== first.origin) break;
+      let result;
+      try { result = await probe(community, row.origin, signal); }
+      catch (error) { result = { reason: networkReason(error) }; }
+      // Il controllo in background non deve mai sovrascrivere uno switch recente.
+      if (current.checkedAt !== first.checkedAt || current.origin !== first.origin ||
+          !current.pool.includes(row) || row.checkedAt >= since) continue;
+      if (result.origin === row.origin) catalogs.set(row.origin, result.items);
+      else catalogs.delete(row.origin);
+      Object.assign(row, { checkedAt: Date.now(), ok: Boolean(result.origin), reason: result.reason,
+        redirectTo: result.origin !== row.origin ? result.origin : undefined });
+    }
+  }
+
   function refresh() {
     if (refreshing) return refreshing;
     if (Date.now() - refreshedAt < 60000) return Promise.resolve(state);
     // Il download dell'elenco non ritarda l'avvio dei controlli locali.
-    refreshing = Promise.allSettled([...sources.map(source => check(source, { force: true })), syncManifest()])
+    refreshing = Promise.allSettled([...sources.map(source =>
+      source === community ? refreshCommunity() : check(source, { force: true })), syncManifest()])
       .then(() => { refreshedAt = Date.now(); return state; }).finally(() => { refreshing = null; });
     return refreshing;
   }
-  return { state, check, remove, refresh, catalog, get refreshing() { return Boolean(refreshing); } };
+  return { state, check, remove, refresh, catalog, failover, onCatalogOrigin, get refreshing() { return Boolean(refreshing); } };
 }
 
-module.exports = { createDomainRegistry, defaults, providerOrigin, publicLookup };
+module.exports = { createDomainRegistry, defaults, providerOrigin, publicLookup, canFailover };

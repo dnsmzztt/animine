@@ -5,9 +5,7 @@ const assert = require('node:assert/strict');
 const { htmlCatalog, parse, posterURL } = require('../catalog-parser');
 
 const euro = 'https://eurostream.beauty';
-const alta = 'https://altadefinizionex.press';
 const cdn = 'https://cdn.eurostream.beauty/unsafe/rs:fit:342/q:70/plain/tmdb/t/p/';
-const images = 'https://img.altadefinizionex.press/t/p/';
 
 test('Eurostreaming unisce raccolte e metadati della stessa m-card senza confondere locandina e sfondo', () => {
   const page = '<h2><a href="/film/azione">Azione</a></h2>' +
@@ -24,41 +22,56 @@ test('Eurostreaming unisce raccolte e metadati della stessa m-card senza confond
   }]);
 });
 
-test('Altadefinizione conserva l’ordine della Top 10 anche con duplicati e schede già viste', () => {
-  const film = '<a href="/azione/4-alba-streaming.html" data-id="4" data-title="Alba" data-kind="movie" ' +
-    'data-year="2023" data-imdb="7.5" data-duration="92m" data-category="Azione / Crime" data-plot="L&#39;inizio.">' +
-    '<img src="' + images + 'w300/alba.jpg"></a>';
-  const tv = '<a href="/serie-tv/8-bora-streaming.html" data-id="8" data-kind="series" data-title="Bora">Bora</a>';
-  const html = '<h4>In evidenza</h4>' + film + '<h4>Top 10 di oggi</h4>' + tv + tv + film;
-  const [a, b] = parse('altadefinizione', html, alta);
-  assert.deepEqual(a, {
-    title: 'Alba', type: 'film', detailPath: '/azione/4-alba-streaming.html', year: 2023, rating: 7.5, runtime: '92 min', genre: 'Azione / Crime',
-    description: "L'inizio.", poster: images + 'w300/alba.jpg', rank: 2, sections: ['In evidenza', 'Top 10 di oggi'],
-  });
-  assert.deepEqual(b, { title: 'Bora', type: 'tv', detailPath: '/serie-tv/8-bora-streaming.html', rank: 1, sections: ['Top 10 di oggi'] });
+const sc = 'streamingcommunity';
+const community = 'https://streamingcommunityz.eat';
+const images = 'https://cdn.streamingcommunityz.eat/images/';
+const film = { id: 4, name: "L'alba & il mare", type: 'movie', slug: 'lalba-il-mare', last_air_date: '2023-02-01',
+  runtime: 92, score: '7.5', genres: [{ name: 'Azione' }, { name: 'Crime' }],
+  images: [{ type: 'poster', filename: 'poster.webp', imageable_id: 4 }, { type: 'background', filename: 'bg.webp' }] };
+const tv = { id: 8, name: 'Bora', type: 'tv', slug: 'bora', last_air_date: '2026-03-04' };
+function page(props, component = 'Home/Home') {
+  const data = JSON.stringify({ component, props }).replaceAll('&', '&amp;').replaceAll('"', '&quot;');
+  return '<title inertia>StreamingCommunity</title><div id="app" data-page="' + data + '"></div>';
+}
+
+test('StreamingCommunity conserva raccolte, evidenza e posizione in classifica al netto dei duplicati', () => {
+  const html = page({ title: { id: 8, slug: 'bora', plot: 'La costa.' }, sliders: [
+    { name: 'latest', label: 'Novità', titles: [film, tv] },
+    { name: 'top10', label: 'Top 10', titles: [{ ...tv, top10_index: 1 }, { ...film, top10_index: 2 }] },
+  ] });
+  const result = htmlCatalog(sc, html, community);
+  assert.deepEqual(result.items, [
+    { type: 'film', title: film.name, detailPath: '/it/titles/4-lalba-il-mare', year: 2023, runtime: '92 min', rating: 7.5,
+      genre: 'Azione / Crime', poster: images + 'poster.webp', backdrop: images + 'bg.webp', sections: ['Novità', 'Top 10'], rank: 2 },
+    { type: 'tv', title: 'Bora', detailPath: '/it/titles/8-bora', description: 'La costa.', featured: true,
+      sections: ['Novità', 'Top 10'], rank: 1 },
+  ]);
+  assert.equal(htmlCatalog(sc, html, euro), null);
+  assert.equal(htmlCatalog(sc, html.replace('StreamingCommunity', 'Titolo generico'), community), null);
+  assert.equal(htmlCatalog(sc, page({ sliders: [{ titles: [tv, tv] }] }), community), null);
 });
 
-test('il tipo della scheda di una serie prevale sul link di genere del banner con lo stesso ID', () => {
-  const banner = '<img src="' + images + 'w1280/bora.jpg">' +
-    '<h2 class="slide-title"><a href="/commedia/8-bora-streaming.html">Bora</a></h2>';
-  const card = '<a href="/serie-tv/8-bora-streaming.html" data-kind="series" data-year="2020">Bora</a>';
-  for (const html of [banner + card, card + banner]) {
-    assert.deepEqual(parse('altadefinizione', html, alta), [{
-      title: 'Bora', type: 'tv', detailPath: '/serie-tv/8-bora-streaming.html', year: 2020, featured: true, backdrop: images + 'w1280/bora.jpg',
-    }]);
+test('una riga di archivio non basta per attivare il dominio e non espone campi interni', () => {
+  const html = page({ titles: [{ ...tv, release_date: '2020-04-04', extra: 'privato' }] }, 'Titles/Browse');
+  assert.deepEqual(parse(sc, html, community), [{ type: 'tv', title: 'Bora', year: 2020, detailPath: '/it/titles/8-bora' }]);
+  assert.equal(htmlCatalog(sc, html, community), null);
+  assert.equal(htmlCatalog(sc, page({ titles: [film, tv] }, 'Titles/Browse'), community), null);
+});
+
+test('StreamingCommunity usa solo JSON dell’app, titoli pubblici e immagini del titolo selezionato', () => {
+  const invalid = [null, {}, ...[{ id: 0 }, { slug: 'un/titolo' }, { slug: '../titolo' }, { slug: 'bora/season-1' },
+    { slug: 'a%2fb' }, { name: 'https://esempio.it' }, { name: '&lt;img&gt;' }, { public: false },
+    { coming_soon: true }, { type: 'altro' }].map(patch => ({ ...tv, ...patch }))];
+  const images = [{ type: 'poster', filename: '../p.webp' }, { type: 'poster', filename: 'p.webp', imageable_id: 5 },
+    { type: 'cover', filename: 'a.jpg?x=3' }, { type: 'background', filename: 'i.svg' }];
+  const html = page({ sliders: [{ titles: [...invalid, { ...tv, images }] }] });
+  assert.deepEqual(parse(sc, html, community), [{ type: 'tv', title: 'Bora', detailPath: '/it/titles/8-bora' }]);
+  for (const bad of [null, '<div id="app" data-page="{"></div>', '<script>' + html + '</script>', '<!--' + html + '-->',
+    '<template>' + html + '</template>', html.replace('id="app"', 'id="other"')]) {
+    assert.deepEqual(parse(sc, bad, community), []);
   }
 });
 
-test('una riga di archivio può essere un risultato singolo ma non basta per attivare il dominio', () => {
-  const html = '<title>Altadefinizione</title><table><tr class="mlnew"><td>' +
-    '<a href="/serie-tv/8-bora-streaming.html"><img src="' + images + 'w92/bora.jpg" alt="Bora"></a>' +
-    '<a href="/serie-tv/8-bora-streaming.html">Bora</a><span>2020</span><span>Storico</span><span>8.2</span>' +
-    '</td></tr></table>';
-  assert.deepEqual(parse('altadefinizione', html, alta), [{
-    title: 'Bora', type: 'tv', detailPath: '/serie-tv/8-bora-streaming.html', year: 2020, genre: 'Storico', rating: 8.2, poster: images + 'w92/bora.jpg',
-  }]);
-  assert.equal(htmlCatalog('altadefinizione', html, alta), null);
-});
 
 test('menu, script, commenti e link fuori dal dominio non diventano schede o raccolte', () => {
   const parts = ['nav', 'header', 'footer', 'script', 'style', 'iframe', 'template', 'noscript'].map(tag =>
@@ -73,7 +86,7 @@ test('menu, script, commenti e link fuori dal dominio non diventano schede o rac
 
 test('accetta immagini HTTPS note e blocca host, trasformazioni o destinazioni non previste', () => {
   assert.equal(posterURL(cdn + 'w500/a.jpg', euro), cdn + 'w500/a.jpg');
-  assert.equal(posterURL(images + 'w300/abc.webp', alta), images + 'w300/abc.webp');
+  assert.equal(posterURL(images + 'abc.webp', community), images + 'abc.webp');
   for (const value of ['data:image/svg+xml,test', 'https://other.example/img.jpg', 'http://image.tmdb.org/img.jpg',
     'https://user@image.tmdb.org/img.jpg', 'https://image.tmdb.org:8080/img.jpg', 'https://image.tmdb.org/img.jpg?token=x',
     'https://cdn.eurostream.beauty/img.jpg', cdn + 'w500/a.svg', cdn.replace('/tmdb/', '/other/') + 'w500/a.jpg']) {

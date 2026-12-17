@@ -2,35 +2,43 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { parseDetails, validDetail } = require('../preview-details');
+const { parseTitle, parseDetails, validDetail } = require('../preview-details');
 
-const alta = 'https://altadefinizionex.press';
 const euro = 'https://evrstrmng.lat';
-const series = '/serie-tv/123-la-costa-streaming.html';
-const film = '/avventura/999-il-viaggio-streaming.html';
 const post = '/la-costa-36/';
-const player = '<div class="player-embed"><iframe title="La costa - Player" src="https://v.vidxgo.co/0100011/1/1?se=0"></iframe></div>';
 const watch = 'https://uprot.net/msf/';
 const link = (key, text = 'MaxStream') => '<a href="' + watch + key + '">' + text + '</a>';
 const canonical = href => '<link href="' + href + '" rel="canonical">';
 const parseEuro = (html, type = 'tv') => parseDetails('eurostreaming', html, euro, post, type);
-const parseAlta = (html, path = series, type = 'tv') => parseDetails('altadefinizione', html, alta, path, type);
-
-function data(seasons) {
-  const json = JSON.stringify({ seasons });
-  return '<script>self.__next_f.push(' + JSON.stringify([1, '12:payload\n15:' + json + '\n']) + ')</script>';
+const sc = 'streamingcommunity';
+const community = 'https://streamingcommunityz.eat';
+const film = '/it/titles/99-il-viaggio';
+const series = '/it/titles/123-la-costa';
+const movie = { id: 99, slug: 'il-viaggio', name: 'Il viaggio', type: 'movie', public: 1, scws_id: 120,
+  release_date: '2022-03-05', score: '8.1', runtime: 90, plot: 'Un viaggio in mare.', original_name: 'The Journey',
+  genres: [{ name: 'Avventura' }], main_actors: [{ name: 'Anna Alba' }], main_directors: [{ name: 'Luca Terra' }] };
+const seasons = [1, 2].map(number => ({ id: number + 10, number, title_id: 123, episodes_count: 2 }));
+const tv = { id: 123, slug: 'la-costa', name: 'La costa', type: 'tv', public: 1, seasons };
+const loaded = { ...seasons[0], episodes: [
+  { id: 20, number: 2, name: 'Acqua & vento', scws_id: 800, season_id: 11 },
+  { id: 12, number: 1, scws_id: 600, season_id: 11 },
+] };
+function card(title, loadedSeason, url) {
+  const data = JSON.stringify({ component: 'Titles/Title', url, props: { title, loadedSeason } });
+  return '<div id="app" data-page="' + data.replaceAll('&', '&amp;').replaceAll('"', '&quot;') + '"></div>';
 }
 
-test('accetta soltanto i percorsi relativi delle schede delle fonti previste', () => {
-  assert.ok(validDetail('altadefinizione', film, 'film'));
-  assert.ok(validDetail('altadefinizione', series, 'tv'));
-  assert.ok(validDetail('altadefinizione', '/commedia/123-slug-streaming.html', 'tv'));
+test('StreamingCommunity accetta solo percorsi italiani di titolo o di una stagione valida', () => {
+  assert.ok(validDetail(sc, film, 'film'));
+  assert.ok(validDetail(sc, series, 'tv'));
+  assert.ok(validDetail(sc, series + '/season-2', 'tv'));
+  assert.ok(!validDetail(sc, film + '/season-2', 'film'));
+  for (const path of [null, {}, '/it/titles/0-bora', '//it/titles/1-bora', '/it/titles/1-bora/season-0',
+    '/it/titles/1-bora/season-01', '/it/titles/1-a%2fb', '/it/watch/1', series + '#x', series + '?x', community + film]) {
+    assert.equal(validDetail(sc, path, 'tv'), false);
+  }
   assert.ok(validDetail('eurostreaming', post, 'tv'));
   assert.ok(validDetail('eurostreaming', '/un-film/', 'film'));
-  for (const path of [null, {}, '/serie-tv/../a', '/serie-tv/1-a.html', '/film/9--streaming.html',
-    '/commedia/0-film-streaming.html', film + '?watch=1', film + '#video', alta + film, series]) {
-    assert.equal(validDetail('altadefinizione', path, 'film'), false);
-  }
   for (const path of [null, {}, '/', '//example.org/', post + '?s=1', post + '#play', euro + post, '/wp-admin/',
     '/login/', '/category/', '/page/2/', '/film/titolo/', '/a%2fb/', '/a\\b/', '/un-film']) {
     assert.equal(validDetail('eurostreaming', path, 'tv'), false);
@@ -39,46 +47,47 @@ test('accetta soltanto i percorsi relativi delle schede delle fonti previste', (
   assert.equal(validDetail('other', post, 'tv'), false);
 });
 
-test('AltaDefinizione usa la scheda pubblica del film e ignora i trailer', () => {
-  const trailer = '<iframe title="Il viaggio - Trailer" src="https://v.vidxgo.co/01234"></iframe>';
-  const movie = '<iframe src="https://v.vidxgo.co/01234" allowfullscreen title="Il viaggio - Player"></iframe>';
-  assert.deepEqual(parseAlta(canonical(alta + film) + trailer + movie, film, 'film'), [
-    { season: 1, episode: 1, title: 'Il viaggio', target: alta + film },
-  ]);
-  for (const value of [trailer, player, movie.replace('v.vidxgo.co', 'v.vidxgo.co.example.com'),
-    movie.replace('https:', 'http:'), movie.replace('01234', '01234?next=xyz'), '<script>' + movie + '</script>']) {
-    assert.deepEqual(parseAlta(value, film, 'film'), []);
+test('un film richiede il link di visione dichiarato sulla scheda e mantiene i metadati senza video', () => {
+  const target = community + '/it/watch/99';
+  const page = card(movie, null, film);
+  const anchor = '<a href="' + target + '">Guarda</a>';
+  const parsed = parseTitle(sc, page + anchor, community, film, 'film');
+  assert.deepEqual(parsed.episodes, [{ season: 1, episode: 1, title: 'Il viaggio', target, mediaId: 120 }]);
+  assert.deepEqual(parsed.metadata, { year: 2022, rating: 8.1, runtime: '90 min', description: movie.plot,
+    originalTitle: movie.original_name, genres: ['Avventura'], cast: ['Anna Alba'], directors: ['Luca Terra'] });
+  for (const wrong of ['', anchor.replace('/99', '/100'), anchor.replace('.eat', '.eat.example'),
+    anchor.replace('href', 'download href'), '<script>' + anchor + '</script>', anchor.replace('99', '99?x=1')]) {
+    const result = parseTitle(sc, page + wrong, community, film, 'film');
+    assert.deepEqual(result.episodes, []);
+    assert.deepEqual(result.metadata, parsed.metadata);
   }
+  for (const patch of [{ public: false }, { id: 1 }, { slug: 'altro' }, { type: 'tv' }, { scws_id: null }]) {
+    assert.deepEqual(parseDetails(sc, card({ ...movie, ...patch }) + anchor, community, film, 'film'), []);
+  }
+  assert.deepEqual(parseDetails(sc, canonical(community + series) + page + anchor, community, film, 'film'), []);
 });
 
-test('AltaDefinizione ordina i metadati pubblici e associa gli episodi alla stessa scheda', () => {
-  const stages = data([
-    { number: 2, episodes: [{ number: 1, title: 'Terra e mare', plot: 'Con ] e "virgolette" nel testo' }] },
-    { number: 1, episodes: [{ number: 2, title: 'Scogli &amp; onde' }, { number: 1, title: 'Alba' },
-      { number: 2, title: 'Duplicato' }, { number: 0, title: 'Non valido' }, { number: '3' }] },
-    { number: -1, episodes: [{ number: 4 }] }, null,
+test('i percorsi delle altre stagioni non duplicano la stagione caricata e gli episodi hanno ID distinti', () => {
+  const path = series + '/season-2';
+  const more = { ...seasons[1], episodes: [{ id: 32, number: 1, season_id: 12, scws_id: 900 }] };
+  const page = card(tv, { ...loaded, episodes: [...loaded.episodes, { ...loaded.episodes[0], id: 88 },
+    { number: 3, season_id: 12, id: 41, scws_id: 100 }, { number: 4, season_id: 11, id: 54, scws_id: 0 }] });
+  const parsed = parseTitle(sc, page, community, series, 'tv');
+  assert.deepEqual(parsed.seasonPaths, [path]);
+  assert.deepEqual(parsed.episodes, [
+    { season: 1, episode: 1, title: 'Episodio 1', target: community + '/it/watch/123?e=12', mediaId: 600 },
+    { season: 1, episode: 2, title: 'Acqua & vento', target: community + '/it/watch/123?e=20', mediaId: 800 },
   ]);
-  const banner = '/commedia/123-la-costa-streaming.html';
-  const html = canonical(alta + series) + player + stages + '<span data-episode="1-1">Episodio 1</span>';
-  const target = alta + banner;
-  assert.deepEqual(parseAlta(html, banner), [
-    { season: 1, episode: 1, title: 'Alba', target },
-    { season: 1, episode: 2, title: 'Scogli & onde', target },
-    { season: 2, episode: 1, title: 'Terra e mare', target },
+  assert.deepEqual(parseDetails(sc, card(tv, more, path), community, path, 'tv'), [
+    { season: 2, episode: 1, title: 'Episodio 1', target: community + '/it/watch/123?e=32', mediaId: 900 },
   ]);
-  assert.deepEqual(parseAlta(stages), []);
-  assert.deepEqual(parseAlta(html, series.replace('123', '124')), []);
-  assert.deepEqual(parseAlta(html, series.replace('costa', 'montagna')), []);
+  assert.deepEqual(parseDetails(sc, page, community, path, 'tv'), []);
+  for (const invalid of [{ ...loaded, title_id: 42 }, { ...loaded, id: 12 }, { ...loaded, number: 0 }, null]) {
+    assert.deepEqual(parseDetails(sc, card(tv, invalid), community, series, 'tv'), []);
+  }
+  assert.deepEqual(parseDetails(sc, card(tv, loaded, '/it/titles/42-altro'), community, series, 'tv'), []);
 });
 
-test('il menu visibile funziona anche se i dati serializzati sono mancanti o non validi', () => {
-  const html = player + '<script>self.__next_f.push(invalid)</script>' +
-    '<span data-episode="1-2">Episodio 2</span><span data-episode="1-1">Episodio 1</span>' +
-    '<span data-episode="1-2">Episodio 2</span><span data-episode="0-3">Episodio 3</span>';
-  assert.deepEqual(parseAlta(html), [1, 2].map(episode => ({
-    season: 1, episode, title: 'Episodio ' + episode, target: alta + series,
-  })));
-});
 
 test('Eurostreaming conserva il primo collegamento di visione per riga e preferisce la versione italiana', () => {
   const html = canonical(euro + post) +
@@ -116,7 +125,7 @@ test('rifiuta origine, canonical, tipo e scheda non coerenti prima di usare i li
   for (const value of [euro + '/altro/', euro + post + '?page=1', 'https://example.org' + post, '//example.org' + post]) {
     assert.deepEqual(parseEuro(canonical(value) + html), []);
   }
-  for (const origin of ['https://eurostream.beauty', 'http://evrstrmng.lat', 'https://evrstrmng.lat.example.org', alta]) {
+  for (const origin of ['https://eurostream.beauty', 'http://evrstrmng.lat', 'https://evrstrmng.lat.example.org', community]) {
     assert.deepEqual(parseDetails('eurostreaming', html, origin, post, 'tv'), []);
   }
   assert.deepEqual(parseDetails('eurostreaming', html, euro, post, 'other'), []);
@@ -124,7 +133,6 @@ test('rifiuta origine, canonical, tipo e scheda non coerenti prima di usare i li
 });
 
 test('Eurostreaming legge la sinossi estesa senza riportare pulsanti, collegamenti o testo promozionale', () => {
-  const { parseTitle } = require('../preview-details');
   const plot = 'Una ricercatrice parte per una spedizione e trova un messaggio inviato molti anni prima.';
   const page = '<div class="entry-content"><p>Serie TV del 2024 in streaming. ' +
     '<span style="display: none"><span>' + plot + ' <a href="/news">Continua a leggere</a>.</span></span></p></div>';
@@ -132,55 +140,7 @@ test('Eurostreaming legge la sinossi estesa senza riportare pulsanti, collegamen
   assert.equal(parseTitle('eurostreaming', canonical(euro + '/altro/') + page, euro, post, 'tv').metadata.description, undefined);
 });
 
-function altaMetadata(body, item = null, path = film) {
-  const { parseTitle } = require('../preview-details');
-  const payload = JSON.stringify({ item, suggestions: [{ plot: 'Trama di un altro titolo' }] });
-  const html = '<section id="movie-details">' + body + '</section>' +
-    '<script>self.__next_f.push(' + JSON.stringify([1, '12:' + payload]) + ')</script>';
-  return parseTitle('altadefinizione', html, alta, path, path === film ? 'film' : 'tv').metadata;
-}
-
-test('il contenitore vuoto della trama non assorbe Anno, regia, cast o testi promozionali', () => {
-  const body = '<div class="movie_entry-plot"></div><div><div>Anno:</div><div>2026</div></div>' +
-    '<div>Regista:</div><div><span><a>Alba Mori</a></span></div>' +
-    '<div>Cast:</div><div><span><a>Anna Blu</a></span><span>, <a>Eva Rossi</a></span></div>';
-  assert.deepEqual(altaMetadata(body, { id: 999, slug: 'il-viaggio', kind: 'movie', plot: null,
-    productionCountries: ['United States', 'Canada'], originalTitle: 'The Journey' }), {
-    year: 2026, directors: ['Alba Mori'], cast: ['Anna Blu', 'Eva Rossi'], country: 'Stati Uniti, Canada',
-    originalTitle: 'The Journey',
-  });
-  for (const placeholder of [' ', 'Anno:', 'Trama non disponibile', 'Stai cercando il titolo in streaming?']) {
-    assert.equal(altaMetadata('<div class="movie_entry-plot">' + placeholder + '</div>').description, undefined);
-  }
-});
-
-test('la sinossi completa e i dettagli JSON devono appartenere al titolo richiesto', () => {
-  const seriesItem = { id: 123, kind: 'series', slug: 'la-costa', year: 2024,
-    plot: 'Una lettera con la firma di "A." e una parentesi } rimette tutto in discussione.',
-    originalTitle: 'La Côte', country: 'Francia', genres: ['Avventura'], creators: ['François A.', 'Eva B.'],
-    cast: 'Ada Verdi (Irene), Carlo Rojo (Giulio, il padre)' };
-  const page = '<div class="movie_entry-plot">Una lettera…</div>';
-  assert.deepEqual(altaMetadata(page, seriesItem, series), {
-    description: seriesItem.plot, year: 2024, originalTitle: 'La Côte', country: 'Francia', genres: ['Avventura'],
-    creators: ['François A.', 'Eva B.'], cast: ['Ada Verdi', 'Carlo Rojo'],
-  });
-  for (const invalid of [{ id: 456 }, { slug: 'altra-serie' }, { kind: 'movie' }]) {
-    assert.deepEqual(altaMetadata('', { ...seriesItem, ...invalid }, series), {});
-  }
-  assert.deepEqual(altaMetadata('', { id: 999, kind: 'movie', plot: 'https://example.test/estraneo',
-    year: { toString: 3 }, country: [1], director: {}, cast: [null, 'javascript:bad'], originalTitle: '$L29' }), {});
-});
-
-test('i metadati della scheda restano leggibili quando non ci sono dati JSON', () => {
-  const body = '<div class="movie_entry-plot">Il cinema &amp; la musica.</div>' +
-    '<div>Titolo originale:</div><div>Films &amp; Music</div><div>Paese:</div><div>Italia</div>' +
-    '<div>Regia:</div><div><a>Eva Riva</a>, <a>Enzo Verdi</a></div>';
-  assert.deepEqual(altaMetadata(body), { description: 'Il cinema & la musica.', originalTitle: 'Films & Music',
-    country: 'Italia', directors: ['Eva Riva', 'Enzo Verdi'] });
-});
-
 test('Eurostreaming non usa l’anno degli eventi narrati come anno di uscita', () => {
-  const { parseTitle } = require('../preview-details');
   const story = 'Nel 1984 un gruppo di amici incontra la persona che cambierà le loro vite.';
   const plot = '<div class="entry-content"><p>' + story + '</p></div>';
   assert.deepEqual(parseTitle('eurostreaming', plot, euro, post, 'tv').metadata, { description: story });

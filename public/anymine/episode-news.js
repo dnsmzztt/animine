@@ -7,6 +7,11 @@
   const progress = window.anyProgress;
   const key = 'anymine:catalog-episodes:v1';
   const latest = new Map();
+  function enabledForTV() {
+    const ids = window.anyDomains?.enabledSources?.('tv');
+    if (ids === undefined) return null;
+    return Array.isArray(ids) ? ids.filter(id => id === 'eurostreaming' || id === 'streamingcommunity') : [];
+  }
   const valid = ep => Number.isSafeInteger(ep?.season) && ep.season > 0 &&
     Number.isSafeInteger(ep.episode) && ep.episode > 0;
   try {
@@ -20,6 +25,7 @@
     updateFavoritesDot();
   }
   function fresh(item) {
+    if (enabledForTV()?.length === 0) return null;
     const row = latest.get(identity(item));
     return row?.fresh && !progress.get(item, row.season, row.episode) ? row : null;
   }
@@ -34,21 +40,39 @@
     store();
   }
 
-  let checking = false;
+  let checking = false, revision = 0, pendingCheck;
+  function requestCheck() {
+    clearTimeout(pendingCheck);
+    pendingCheck = setTimeout(check, 1200);
+  }
   async function check() {
     if (checking || !window.anyViewer?.latest || navigator.onLine === false) return;
+    const enabled = enabledForTV(), current = revision;
+    if (enabled?.length === 0) return;
     checking = true;
     const notices = [];
     try {
       // Una scheda per volta. Una risposta vuota o di una fonte in ritardo
       // non cancella il riferimento all’ultima uscita già verificata.
       for (const item of catalog.favorites()) {
-        if (state.player) break;
+        if (current !== revision || state.player) break;
         if (item.type !== 'tv') continue;
         const id = identity(item);
         let row;
-        try { row = await window.anyViewer.latest(progress.metadata(item)); }
+        try {
+          const request = progress.metadata(item);
+          if (enabled) {
+            request.enabledSources = enabled;
+            request.sources = enabled;
+            request.source = enabled[0];
+            request.detailPaths = Object.fromEntries(Object.entries(request.detailPaths || {})
+              .filter(([id]) => enabled.includes(id)));
+            request.detailPath = request.detailPaths[request.source];
+          }
+          row = await window.anyViewer.latest(request);
+        }
         catch { continue; }
+        if (current !== revision || enabled?.join() !== enabledForTV()?.join()) break;
         if (!valid(row) || !catalog.isSaved(item)) continue;
         const old = latest.get(id);
         if (old && (old.season > row.season ||
@@ -58,7 +82,11 @@
           ack: !isNew || state.view === 'watchlist' });
         if (isNew) notices.push({ title: item.title, ep: 'S' + row.season + ' E' + row.episode });
       }
-    } finally { checking = false; }
+    } finally {
+      checking = false;
+      if (current !== revision) requestCheck();
+    }
+    if (current !== revision) return;
     store();
     if (notices.length) {
       if (state.view === 'watchlist') window.anyMine.favorites();
@@ -78,11 +106,18 @@
   function start() {
     reconcile();
     void check();
-    let pendingCheck;
+    let choice = enabledForTV()?.join();
+    document.addEventListener('anymine:playback-preference', () => {
+      const next = enabledForTV()?.join();
+      if (choice === next) return;
+      choice = next;
+      revision++;
+      updateFavoritesDot();
+      requestCheck();
+    });
     document.addEventListener('anymine:favorites-changed', () => {
       reconcile();
-      clearTimeout(pendingCheck);
-      pendingCheck = setTimeout(check, 1200);
+      requestCheck();
     });
     document.addEventListener('anymine:online-closed', reconcile);
     document.addEventListener('anymine:progress-changed', reconcile);

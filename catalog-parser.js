@@ -44,6 +44,9 @@ function posterURL(value, origin) {
       return url.href;
     }
     if (url.hostname === 'cdn.' + host) {
+      if (/^streamingcommunityz?\.[a-z]{2,24}$/.test(host)) {
+        return /^\/images\/[\w-]{1,128}\.(?:jpe?g|webp|png|avif)$/i.test(url.pathname) ? url.href : undefined;
+      }
       // Consenti solo le locandine del catalogo, mai trasformazioni o destinazioni arbitrarie.
       if (/^\/unsafe\/rs:(?:fit|fill):\d{2,4}(?::\d{2,4})?\/q:\d{1,3}\/plain\/tmdb\/t\/p\/(?:w\d{2,4}|original)\/[\w-]+\.(?:jpe?g|webp|png)$/i.test(url.pathname)) return url.href;
       return;
@@ -134,26 +137,21 @@ function wordPressCards(page, origin) {
   return [...rows.values()];
 }
 
-function readHTML(source, page, origin) {
-  const euro = source === 'eurostreaming';
-  if (euro && wordPressEuro(origin) && /<li\b[^<>]*\bid=["']post-\d+["']|<ul\b[^<>]*class=["'](?:recent-)?posts["']/i.test(page)) {
+function euroHTML(page, origin) {
+  if (wordPressEuro(origin) && /<li\b[^<>]*\bid=["']post-\d+["']|<ul\b[^<>]*class=["'](?:recent-)?posts["']/i.test(page)) {
     return wordPressCards(page, origin);
   }
-  const pattern = euro ? /^\/(film|serie)\/[\w%-]+\/?$/i : /^\/([\w-]+)\/(\d+)-[\w%-]+-streaming\.html$/i;
+  const pattern = /^\/(film|serie)\/[\w%-]+\/?$/i;
   const rows = new Map();
-  const euroCards = euro && /\bm-card\b/.test(page);
-  const headings = [...page.matchAll(/<h(?:2|4)\b[^<>]*>([\s\S]{1,600}?)<\/h(?:2|4)>/gi)]
-    .filter(match => euro ? /^<h2\b/i.test(match[0]) : /^<h4\b/i.test(match[0]));
+  const euroCards = /\bm-card\b/.test(page);
+  const headings = [...page.matchAll(/<h2\b[^<>]*>([\s\S]{1,600}?)<\/h2>/gi)];
   const featureImages = new Map();
-  if (euro) {
-    for (const match of page.matchAll(/<img\b[^<>]{0,1800}data-m-bg=[^<>]{1,2500}>/gi)) {
-      const data = attributes(match[0]);
-      const url = posterURL(data['data-src'] || data.src, origin);
-      if (url) featureImages.set(url.split('/').pop(), url);
-    }
+  for (const match of page.matchAll(/<img\b[^<>]{0,1800}data-m-bg=[^<>]{1,2500}>/gi)) {
+    const data = attributes(match[0]);
+    const url = posterURL(data['data-src'] || data.src, origin);
+    if (url) featureImages.set(url.split('/').pop(), url);
   }
-  let heading = 0, section, rank = 0;
-  const archive = /<tr\b[^>]*class="mlnew"/i.test(page);
+  let heading = 0, section;
   for (const tag of page.matchAll(/<a\b[^<>]{1,4096}>/gi)) {
     while (heading < headings.length && headings[heading].index < tag.index) {
       section = textOnly(headings[heading++][1], 70);
@@ -167,61 +165,30 @@ function readHTML(source, page, origin) {
     const path = url.pathname.match(pattern);
     if (!path || !validSlug(url.pathname.split('/')[2].replace(/\.html$/, ''))) continue;
     const type = /^(serie|serie-tv)$/i.test(path[1]) ? 'tv' : 'film';
-    const id = euro ? url.pathname.replace(/\/$/, '') : path[2];
-    if (!euro && data['data-id'] && data['data-id'] !== id) continue;
+    const id = url.pathname.replace(/\/$/, '');
     const kind = data['data-kind'];
     if (kind && !(type === 'tv' ? /^(?:series|tv)$/i : /^(?:movie|film)$/i).test(kind)) continue;
     const start = tag.index + tag[0].length;
     const block = page.slice(start, start + 4500);
     const content = block.split(/<\/?a\b/i, 1)[0];
     const image = attributes(content.match(/<img\b[^<>]{1,2600}>/i)?.[0] || '');
-    const name = plainText(data['data-title'] || (euro && content.match(/<span>\s*([^<>]+)<\/span>/i)?.[1]) ||
+    const name = plainText(data['data-title'] || (content.match(/<span>\s*([^<>]+)<\/span>/i)?.[1]) ||
       image.alt || data.title || content.replace(/<[^<>]*>/g, ' '), 160);
     if (!name || /^(?:riproduci|altre info|guarda(?: ora)?|streaming|play)$/i.test(name)) continue;
     const dated = name.match(/^(.+?)\s+\(((?:19|20)\d\d)\)$/);
     const item = { title: dated?.[1] || name, type, detailPath: url.pathname };
     const imageURL = posterURL(image['data-src'] || image.src, origin);
-    if (euro) {
-      const meta = (data['data-meta'] || '').split(/\s*•\s*/);
-      const thumb = content.match(/<source\b[^<>]*srcset="([^"]+)"/i)?.[1].split(',').pop().trim().split(/\s+/)[0];
-      const poster = posterURL(thumb, origin);
-      if (poster) item.poster = poster;
-      if (imageURL && euroCards) {
-        const feature = featureImages.get(imageURL.split('/').pop());
-        item.backdrop = feature || imageURL;
-        if (feature) item.featured = true;
-      } else if (imageURL) item.poster = imageURL;
-      metadata(item, { year: meta[0] || dated?.[2], rating: content.match(/<b>([\d,.]+)<\/b>/i)?.[1],
-        duration: meta[1], description: data['data-overview'] });
-    } else {
-      const before = page.slice(Math.max(0, tag.index - 850), tag.index);
-      const wide = /ratio-16x9[^<>]*>\s*$/i.test(before);
-      const feature = /<h2\b[^>]*slide-title[^>]*>\s*$/i.test(before);
-      const group = block.slice(0, 1700).split(/<div class="swiper-slide"|<\/tr>/i)[0];
-      const spans = [...group.matchAll(/<span\b[^>]*>([^<>]+)<\/span>/gi)].map(m => m[1].trim());
-      const info = group.match(/class="meta-list">([\s\S]{1,480}?)<\/div>/i)?.[1];
-      if (feature) {
-        const banner = before.match(/<img\b[^>]+src="([^"]+\/w1280\/[^"]+)"/i)?.[1];
-        const backdrop = posterURL(banner, origin);
-        if (!backdrop) continue;
-        item.backdrop = backdrop;
-        item.featured = true;
-      } else if (wide && imageURL) item.backdrop = imageURL;
-      else if (imageURL) item.poster = imageURL;
-      if (!kind && !imageURL && !feature && (archive || /movie-title|slide-title/.test(before.slice(-120)))) continue;
-      const tags = info ? [...info.matchAll(/<span>([^<>]+)<\/span>/gi)].map(m => m[1]).filter(x => !/^\d{4}$/.test(x)) : [];
-      metadata(item, {
-        year: data['data-year'] || dated?.[2] || ((wide || archive) && spans.find(x => /^\d{4}$/.test(x))),
-        rating: data['data-imdb'] || ((wide || archive) && spans.find(x => /^\d{1,2}[.,]\d$/.test(x))),
-        genre: data['data-category'] || tags.join(' / ') || (archive ? spans[1] : ''),
-        duration: data['data-duration'],
-        description: data['data-plot'] || data['data-story'] || (feature ? textOnly(group.match(/class="slide-plot[^"]*"[^>]*>([\s\S]{1,1024}?)<\/div>/)?.[1], 600) : ''),
-      });
-    }
-    if (/^Top 10/i.test(section || '') && kind && !rows.get(id)?.rank) item.rank = ++rank;
-    // Nel banner anche le serie usano il percorso del genere. La scheda con
-    // lo stesso ID e il tipo esplicito ha precedenza su quel percorso.
-    if (!euro && kind && rows.has(id)) Object.assign(rows.get(id), { type, detailPath: url.pathname });
+    const meta = (data['data-meta'] || '').split(/\s*•\s*/);
+    const thumb = content.match(/<source\b[^<>]*srcset="([^"]+)"/i)?.[1].split(',').pop().trim().split(/\s+/)[0];
+    const poster = posterURL(thumb, origin);
+    if (poster) item.poster = poster;
+    if (imageURL && euroCards) {
+      const feature = featureImages.get(imageURL.split('/').pop());
+      item.backdrop = feature || imageURL;
+      if (feature) item.featured = true;
+    } else if (imageURL) item.poster = imageURL;
+    metadata(item, { year: meta[0] || dated?.[2], rating: content.match(/<b>([\d,.]+)<\/b>/i)?.[1],
+      duration: meta[1], description: data['data-overview'] });
     addCard(rows, id, item, section);
   }
   return [...rows.values()];
@@ -229,14 +196,20 @@ function readHTML(source, page, origin) {
 
 // Le liste e le ricerche possono contenere anche un solo risultato.
 function parse(source, html, origin) {
-  return readHTML(source, cleanPage(html), origin);
+  if (source === 'streamingcommunity') return require('./streaming-community').parse(html, origin);
+  return source === 'eurostreaming' ? euroHTML(cleanPage(html), origin) : [];
 }
 
 function htmlCatalog(source, text, origin) {
   const page = cleanPage(text);
   const title = page.match(/<title\b[^<>]*>([^<]{1,512})<\/title>/i)?.[1] || '';
-  if (!(source === 'eurostreaming' ? /eurostream(?:ing)?/i : /altadefinizionex?/i).test(title)) return null;
-  const items = readHTML(source, page, origin);
+  if (source === 'streamingcommunity') {
+    if (!/streamingcommunity/i.test(title)) return null;
+    const items = require('./streaming-community').parse(page, origin, true);
+    return items.length >= 2 ? { items } : null;
+  }
+  if (source !== 'eurostreaming' || !/eurostream(?:ing)?/i.test(title)) return null;
+  const items = euroHTML(page, origin);
   return items.length >= 2 ? { items } : null;
 }
 

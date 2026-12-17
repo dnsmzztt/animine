@@ -18,7 +18,14 @@ const titles = Array.from({ length: 10 }, (_, i) => ({
 
 function fixture(pathname, source) {
   switch (pathname) {
-    case '/api/preview-catalog': return { source, ok: true, items: source === 'altadefinizione' ? titles : [] };
+    case '/api/domains': return {
+      streamingcommunity: { origin: 'https://streamingcommunityz.ing', pool: [
+        { origin: 'https://streamingcommunityz.ing', ok: true },
+        { origin: 'https://streamingcommunityz.eat', ok: true, redirectTo: 'https://streamingcommunityz.ing' },
+      ] },
+      eurostreaming: { origin: 'https://evrstrmng.lat', pool: [{ origin: 'https://evrstrmng.lat', ok: true }] },
+    };
+    case '/api/preview-catalog': return { source, ok: true, items: source === 'streamingcommunity' ? titles : [] };
     case '/api/preview-browse': return { source, ok: true, items: [] };
     case '/api/home': return { source, latestEpisodes: [1, 2].map(n => ({
       source, animeId: n, animeSlug: 'anime-' + n, title: 'Anime ' + n, episodeNumber: n,
@@ -45,7 +52,7 @@ function installViewer() {
         poster: 'https://preview.invalid/app-mark.png', backdrop: 'https://preview.invalid/app-mark.png',
       },
       episodes: (title === 'Serie lunga' ? Array.from({ length: 28 }, (_, i) => [1, i + 1]) : type === 'tv' ? [[1, 1], [1, 2], [2, 1]] : [[1, 1]]).map(([season, episode]) => ({
-        season, episode, title: 'Episodio ' + episode, sources: type === 'tv' && season === 1 ? ['altadefinizione', 'eurostreaming'] : ['altadefinizione'],
+        season, episode, title: 'Episodio ' + episode, sources: type === 'tv' && season === 1 ? ['streamingcommunity', 'eurostreaming'] : ['streamingcommunity'],
       })),
     }),
   };
@@ -156,7 +163,52 @@ app.whenReady().then(async () => {
       }
       check();
     })`);
+    await waitFor('#am-online .ranked .am-catalog-card');
+    const activeSources = () => read(() => ['tv', 'film'].map(type => window.anyDomains.enabledSources(type)));
+    const tv = '#any-playback-source [data-type="tv"]';
+    const film = '#any-playback-source [data-type="film"]';
+    const euro = '#any-domains [data-provider="eurostreaming"]';
+    const community = '#any-domains [data-provider="streamingcommunity"]';
+    const closeSources = '#any-domains [data-action="close"]';
+    const swap = '#any-domains [data-action="swap"]';
+    const single = [['eurostreaming'], ['streamingcommunity']];
+    const both = [['eurostreaming', 'streamingcommunity'], ['streamingcommunity']];
+    assert.deepEqual(await activeSources(), single);
+    assert.deepEqual(await read(() => window.anyCatalog.entries('tv').length), 0);
+    await click('#source-open');
+    await waitFor('#any-domains[open]');
+    assert.equal(await read(() => document.querySelectorAll('#any-playback-source input').length), 0);
+    await click(euro);
+    assert.deepEqual(await read(() => [...document.querySelectorAll('#any-playback-source input')].map(e => e.dataset.type)), ['tv']);
+    await click(tv);
+    assert.deepEqual(await activeSources(), [[], ['streamingcommunity']]);
+    await click(tv);
+    await click(community);
+    await waitFor('#any-addresses .ad-address');
+    await read(() => Promise.all(Array.from(document.querySelectorAll('#any-domains .ad-logo'), image => image.decode())));
+    assert.equal(await read(() => document.querySelectorAll('#any-domains .ad-logo').length), 4);
+    assert.deepEqual(await read(() => Array.from(document.querySelectorAll('#any-playback-source input'), e => e.checked)), [false, true]);
+    const priorityVisible = () => read(() => document.querySelector('#any-domains .ad-priority').getClientRects().length > 0);
+    assert.equal(await priorityVisible(), false);
+    await click(film);
+    assert.deepEqual(await activeSources(), [['eurostreaming'], []]);
+    assert.equal(await read(() => window.anyCatalog.entries('film').length), 0);
+    await click(film);
+    await click(tv);
+    assert.deepEqual(await activeSources(), both);
+    assert.equal(await priorityVisible(), true);
+    await click(swap);
+    assert.deepEqual(await activeSources(), [['streamingcommunity', 'eurostreaming'], ['streamingcommunity']]);
+    await click(swap);
+    await click(euro);
+    await click(tv);
+    assert.deepEqual(await activeSources(), [['streamingcommunity'], ['streamingcommunity']]);
+    await click(tv);
+    await click(swap);
+    await click(closeSources);
     await waitFor('#am-online .ranked [data-rank="10"]');
+    assert.deepEqual(await activeSources(), both);
+    console.log('Loghi, fonti per sezione e priorità TV verificati.');
     await waitFor('.nav-tools #nav-downloads.has-activity:not([hidden])');
     if (preview) await waitFor('#am-local #am-examples .am-tile');
     else {
@@ -182,7 +234,7 @@ app.whenReady().then(async () => {
       await waitFor(detailReady);
       assert.deepEqual(await read(checkDetailLayout), { visible: true, title: 'Titolo ' + rank, type,
         width: true, layout: true, plot: true, genres: 2, credits: 3,
-        providers: type === 'tv' ? ['Eurostreaming', 'AltaDefinizione'] : ['AltaDefinizione'], episodes: type === 'film' ? 0 : 2 });
+        providers: type === 'tv' ? ['Eurostreaming', 'StreamingCommunity'] : ['StreamingCommunity'], episodes: type === 'film' ? 0 : 2 });
       assert.equal(await read(() => document.activeElement.id), 'am-card-back');
       await click('#am-plot-more');
       assert.ok(await read(() => document.getElementById('am-card-plot').textContent.length > 300));
@@ -194,7 +246,7 @@ app.whenReady().then(async () => {
         });
         assert.equal(await read(() => document.querySelectorAll('#am-episode-picker .ep-cell').length), 1);
         assert.match(await read(() => document.getElementById('am-card-play').textContent), /S2 E1/);
-        assert.equal(await read(() => document.querySelector('#am-detail-hero .series-source').textContent), 'AltaDefinizione');
+        assert.equal(await read(() => document.querySelector('#am-detail-hero .series-source').textContent), 'StreamingCommunity');
       }
       await click('#am-card-back');
       assert.equal(await read(() => document.activeElement.dataset.rank), rank);
@@ -213,6 +265,15 @@ app.whenReady().then(async () => {
         requestAnimationFrame(measureWidth);
       })`);
       assert.equal(actualWidth, width);
+      await read(() => window.anyDomains.open('streamingcommunity'));
+      const clippedSources = await read(() => {
+        const dialog = document.querySelector('#any-domains');
+        const nodes = dialog.querySelectorAll('[data-provider], [data-playback], .ad-priority button, .ad-heading, .ad-host, .ad-entry');
+        return [dialog, ...nodes].filter(node => node.scrollWidth > node.clientWidth + 1)
+          .map(node => node.className || node.tagName);
+      });
+      assert.deepEqual(clippedSources, [], 'Impostazioni delle fonti tagliate a ' + width + ' px');
+      await click(closeSources);
       if ([1340, 900, 600, 360].includes(width)) {
         await checkDetail('film');
         await checkDetail('tv');
@@ -229,7 +290,7 @@ app.whenReady().then(async () => {
       const clipped = await read(() => [...document.querySelectorAll('#am-online .am-catalog-card')].filter(card => {
         const cover = card.querySelector('.am-cover').getBoundingClientRect();
         const badge = card.querySelector('.am-provider-overlay .badge');
-        if (!badge || !badge.classList.contains('altadefinizione')) return true;
+        if (!badge || !badge.classList.contains('streamingcommunity')) return true;
         const b = badge.getBoundingClientRect();
         const number = card.dataset.rank && getComputedStyle(card, '::before');
         return b.width === 0 || badge.scrollWidth > badge.clientWidth + 1 ||
@@ -251,18 +312,18 @@ app.whenReady().then(async () => {
     }
     const old = await read(() => {
       const item = { type: 'tv', source: 'eurostreaming', title: 'Esempio (Serie TV)', detailPath: '/esempio/' };
-      const card = window.anyCatalogItems.merge([{ type: 'tv', source: 'altadefinizione', year: 2026,
-        title: 'Esempio', detailPath: '/serie-tv/1-esempio-streaming.html' }, item])[0];
+      const card = window.anyCatalogItems.merge([{ type: 'tv', source: 'streamingcommunity', year: 2026,
+        title: 'Esempio', detailPath: '/it/titles/1-esempio' }, item])[0];
       const catalog = window.anyCatalog;
       const source = catalog.card(card).querySelector('.am-provider-overlay .badge').textContent;
-      const filtered = catalog.card(card, false, false, 'altadefinizione').querySelector('.am-provider-overlay .badge').textContent;
+      const filtered = catalog.card(card, false, false, 'streamingcommunity').querySelector('.am-provider-overlay .badge').textContent;
       catalog.toggle(item);
       const saved = catalog.isSaved(card);
       catalog.toggle(card);
       return [source, filtered, saved, catalog.isSaved(item)];
     });
-    assert.deepEqual(old, ['Eurostreaming', 'AltaDefinizione', true, false]);
-    await read(() => window.anyCatalog.open({ type: 'film', title: 'Senza trama', source: 'altadefinizione' }));
+    assert.deepEqual(old, ['Eurostreaming', 'StreamingCommunity', true, false]);
+    await read(() => window.anyCatalog.open({ type: 'film', title: 'Senza trama', source: 'streamingcommunity' }));
     await waitFor(detailReady);
     assert.deepEqual(await read(() => [document.querySelector('#am-detail-hero h2').textContent,
       !!document.querySelector('#am-card-plot'), document.querySelector('.am-credits dd').textContent]),
@@ -361,6 +422,7 @@ app.whenReady().then(async () => {
     await click('#am-personal .am-resume:has([data-type="film"]) [data-action="hide"]');
     assert.deepEqual(await resumeCount(), ['tv']);
     await win.loadURL(wc.getURL());
+    assert.deepEqual(await activeSources(), both, 'Preferenze per sezione perse dopo il riavvio');
     await waitFor('#am-online .ranked [data-rank="10"]');
     await waitFor('#am-personal .am-tile[data-type="tv"]');
     assert.deepEqual(await resumeCount(), ['tv']);
@@ -374,7 +436,7 @@ app.whenReady().then(async () => {
     await click('#am-online .ranked .am-heart');
     assert.equal(await read(() => window.anyCatalog.favorites().length), 0);
     console.log('Continua a guardare, annullamento, cronologia, riavvio e preferiti rapidi verificati.');
-    await read(() => window.anyCatalog.open({ type: 'tv', title: 'Serie lunga', source: 'altadefinizione' }));
+    await read(() => window.anyCatalog.open({ type: 'tv', title: 'Serie lunga', source: 'streamingcommunity' }));
     await waitFor(detailReady);
     await waitFor('#am-episode-jump:not(.hidden)');
     await read(() => {
@@ -406,6 +468,22 @@ app.whenReady().then(async () => {
         sameFont: ['fontFamily', 'fontSize', 'fontWeight', 'letterSpacing'].every(key => anime[key] === home[key]) };
     });
     assert.deepEqual(hero, { title: 'Anime 1', actions: ['play', 'open'], next: 'Anime 2', sameFont: true });
+    // La ricerca della nuova fonte può omettere l'anno. Una volta verificata
+    // la scheda, deve riconoscere anche un preferito senza percorso comune.
+    await read(() => {
+      const item = { type: 'tv', title: 'Ritorno a casa', year: 2026, source: 'altadefinizione',
+        detailPath: '/serie-tv/18-ritorno-a-casa-streaming.html' };
+      window.anyCatalog.importData([item]);
+      window.anyProgress.importData([{ item, records: [
+        { season: 1, episode: 2, position: 161, duration: 2410, updatedAt: 500 },
+      ] }]);
+      window.anyCatalog.open({ type: 'tv', title: item.title, source: 'streamingcommunity',
+        detailPath: '/it/titles/156-ritorno-a-casa' });
+    });
+    await waitFor(detailReady);
+    assert.equal(await read(() => document.getElementById('am-card-favorite').getAttribute('aria-pressed')), 'true');
+    assert.match(await read(() => document.getElementById('am-card-play').textContent), /Riprendi.*S1 E2/);
+    console.log('Recupero di preferiti e puntata da una ricerca senza anno verificato.');
     console.log('Menu, barra con download' + (preview ? '' : ' e aggiornamenti') + ' e Top 10 verificati a ' + widths.length + ' larghezze, da 360 a 1340 px.');
     console.log('Schede Film e Serie TV, stagioni, ricerca, preferiti, coda download e vetrina Anime verificate offline.');
   } finally { win.destroy(); }

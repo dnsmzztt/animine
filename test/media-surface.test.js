@@ -21,6 +21,7 @@ class Video extends Element {
       plays: 0, pauses: 0,
     }, fields);
   }
+  matches(selector) { return selector === 'video.jw-video' && this.className.split(/\s+/).includes('jw-video'); }
   get src() { throw new Error('URL riservato'); }
   get currentSrc() { throw new Error('URL riservato'); }
   closest() { return this.adContainer ? {} : null; }
@@ -147,4 +148,60 @@ test('la sessione remota supporta velocità e pausa esplicita senza cambiare la 
   assert.equal(act('play').paused, false);
   assert.equal(act('pause').paused, true);
   assert.equal(act('pause').paused, true);
+});
+
+test('StreamingCommunity accetta solo il video del lettore e scarta le sovrimpressioni pubblicitarie', () => {
+  const ad = new Video({ className: 'jw-video', adContainer: true });
+  const unrelated = new Video({ duration: 7200 });
+  const main = new Video({ className: 'jw-video' });
+  assert.equal(fixture([ad, unrelated]).act('state', null, 0, 0, false), null);
+  const { act } = fixture([ad, unrelated, main]);
+  assert.equal(act('play', null, 0, 0, false).duration, main.duration);
+  assert.deepEqual([ad.plays, unrelated.plays, main.plays], [0, 0, 1]);
+});
+
+test('la ripresa dopo un errore del file diretto usa la posizione aggiornata solo per la stessa durata', () => {
+  const video = new Video({ currentTime: 32, className: 'jw-video' });
+  const { act } = fixture([video]);
+  act('state', null, 900.25, 8000, false, true);
+  assert.equal(video.currentTime, 32);
+  act('state', null, 900.25, 5400, false, false);
+  assert.equal(video.currentTime, 32);
+  act('state', null, 900.25, 5400, false, true);
+  assert.equal(video.currentTime, 900.25);
+});
+
+test('prima dei metadati si passa al player diretto solo un file dichiarato, pubblico e della stessa origine', () => {
+  const { declaredSource, startMedia } = require('../desktop/online-player');
+  const video = {
+    paused: true, duration: NaN, currentSrc: '', src: '/film.mp4', getAttribute() { return this.src; },
+    closest() { return this.isAd; }, querySelector() { return null; },
+    play() { this.paused = false; }, pause() { this.paused = true; },
+  };
+  const location = new URL('https://vixcloud.cc/embed/91');
+  const document = { querySelectorAll: selector => selector === 'video.jw-video' ? [video] : [] };
+  const frame = vm.createContext({ document, location, URL });
+  const direct = vm.runInContext('(' + declaredSource + ')', frame);
+  const start = vm.runInContext('(' + startMedia + ')', frame);
+  assert.equal(direct(true), null);
+  assert.equal(direct(false), 'https://vixcloud.cc/film.mp4');
+  video.src = '/playlist.m3u8';
+  assert.equal(direct(false), 'https://vixcloud.cc/playlist.m3u8');
+  for (const patch of [{ src: 'https://example.org/a.mp4' }, { src: '/film.mp4?token=abc' },
+    { src: '/film.mp4#t=4' }, { src: 'blob:https://vixcloud.cc/88' }, { mediaKeys: {} },
+    { currentSrc: 'blob:https://vixcloud.cc/88' }, { crossOrigin: 'use-credentials' },
+    { duration: 12 }, { isAd: true }, { loop: true }, { id: 'preroll' }]) {
+    const original = { ...video };
+    Object.assign(video, patch);
+    assert.equal(direct(false), null, JSON.stringify(patch));
+    for (const key of Object.keys(patch)) video[key] = original[key];
+  }
+  video.isAd = true;
+  assert.equal(start(false), 'waiting');
+  video.isAd = false;
+  video.src = '';
+  assert.equal(start(false), 'waiting');
+  video.currentSrc = 'blob:https://vixcloud.cc/88';
+  assert.equal(start(false), 'requested');
+  assert.equal(start(false), 'running');
 });

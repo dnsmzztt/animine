@@ -1,7 +1,7 @@
 'use strict';
 
 (() => {
-  const { identity, sameTitle, valid, merge, sources } = window.anyCatalogItems;
+  const { identity, sameTitle, valid, restoreItem, merge, sources } = window.anyCatalogItems;
   const storageKey = 'anymine:preview:online-progress:v1';
   let titles = new Map();
   const knownOrder = new WeakMap();
@@ -42,7 +42,7 @@
     if (Object.keys(paths).length) copy.detailPaths = paths;
     if (paths[item.source]) copy.detailPath = paths[item.source];
     // Anche i progressi delle prime anteprime devono rispettare la fonte dei film.
-    if (copy.type === 'film') return merge([{ ...copy, sources: ['altadefinizione'] }])[0];
+    if (copy.type === 'film') return merge([{ ...copy, sources: ['streamingcommunity'] }])[0];
     return copy;
   }
 
@@ -127,9 +127,10 @@
     const changed = new Map(titles);
     let count = 0, latestWrite = lastWrite;
     for (const source of data) {
-      if (typeof source?.item?.type !== 'string' || typeof source.item.source !== 'string' || !valid(source.item) ||
+      const restored = restoreItem(source?.item);
+      if (typeof restored?.type !== 'string' || typeof restored.source !== 'string' || !valid(restored) ||
           !Array.isArray(source.records)) continue;
-      const item = metadata(source.item);
+      const item = metadata(restored);
       const id = storedId(item, changed);
       const entry = entryFor(item, changed.get(id));
       let imported = false;

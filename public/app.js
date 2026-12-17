@@ -166,6 +166,7 @@ function cardAction(card, title, action) {
 }
 
 function cardPoster(url) {
+  url = window.anyCatalog?.imageUrl?.(url) ?? url;
   return url ? `<img class="poster" src="${esc(url)}" alt="" loading="lazy">` : '<div class="noimg" aria-hidden="true"></div>';
 }
 
@@ -2157,6 +2158,7 @@ function init() {
     const placeholder = document.createElement('div');
     placeholder.className = 'noimg';
     placeholder.setAttribute('aria-hidden', 'true');
+    window.anyCatalog?.missingImage?.(event.target, placeholder);
     event.target.replaceWith(placeholder);
   }, true);
   const overlay = navigator.windowControlsOverlay;

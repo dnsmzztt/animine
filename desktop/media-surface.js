@@ -27,11 +27,12 @@ function focusEmbed(absoluteUrl) {
   return true;
 }
 
-function controlVideo(action, value, resume, expected, maxStream) {
+function controlVideo(action, value, resume, expected, maxStream, resumeFromDirect) {
   const marker = 'data-anymine-video';
   const all = [...document.querySelectorAll('video')];
   const candidates = all.filter(node => {
     if (!(node instanceof HTMLVideoElement) || node.loop) return false;
+    if (maxStream === false && !node.matches('video.jw-video')) return false;
     if (maxStream && !node.matches('video#vjsplayer_html5_api.vjs-tech')) return false;
     if (/(?:^|[\s_-])(?:ads?|advertisement|preroll|promo|trailer|preview)(?:$|[\s_-])/i.test(node.id + ' ' + node.className)) return false;
     return !node.closest('[data-ad-slot],[data-ad="true"],[data-promo],.ima-ad-container,.vjs-ad-playing,.jw-flag-ads,.preroll,.ad-container');
@@ -76,7 +77,7 @@ function controlVideo(action, value, resume, expected, maxStream) {
   const duration = video.duration;
   try {
     if (action !== 'seek' && Number.isFinite(resume) && resume > 0 && resume < duration &&
-        matches(duration) && video.currentTime < 4 && !video.seeking) video.currentTime = resume;
+        matches(duration) && (resumeFromDirect || video.currentTime < 4) && !video.seeking) video.currentTime = resume;
     if (action === 'play' || (action === 'toggle' && (video.paused || video.ended))) {
       if (video.ended) video.currentTime = 0;
       if (video.paused || video.ended) play(video);

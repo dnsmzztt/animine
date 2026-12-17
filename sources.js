@@ -7,7 +7,7 @@ const store = require('./store');
 const { createDomainRegistry, defaults, providerOrigin, publicLookup } = require('./source-domains');
 let catalogClient = requestText;
 const domains = createDomainRegistry((url, options) => {
-  const isMedia = options.source === 'altadefinizione' || options.source === 'eurostreaming';
+  const isMedia = options.source === 'streamingcommunity' || options.source === 'eurostreaming';
   return (isMedia ? catalogClient : requestText)(url, options);
 }, store.getDomains(), store.setDomain);
 
@@ -15,15 +15,7 @@ function configureCatalog(read) {
   const { createBrowse } = require('./preview-browse');
   const { parse } = require('./catalog-parser');
   catalogClient = read;
-  // L'archivio JSON restituisce 404 per alcuni filtri tramite Chromium.
-  // Il client HTTPS dell'app lo legge direttamente, senza cookie né redirect.
-  const browseRead = (url, options) => {
-    if (options.source === 'altadefinizione' && new URL(url).pathname === '/api/v1/web/archive') {
-      return requestText(url, { ...options, headers: { Accept: 'application/json' } });
-    }
-    return read(url, options);
-  };
-  module.exports.browse = createBrowse({ read: browseRead, domains, parse });
+  module.exports.browse = createBrowse({ read, domains, parse });
 }
 
 // AbortSignal.any esiste da Node 20; l'app Android usa Node 18.

@@ -34,9 +34,23 @@ const compareEpisodes = (a, b) => isCatalogDownload(a) && isCatalogDownload(b)
   : (Number(a.episode.number) - Number(b.episode.number)) ||
     String(a.episode.number).localeCompare(String(b.episode.number));
 
+// Il nuovo tentativo riprende lo stream del file originale, anche se la serie
+// è presente su più fonti. I file già sul disco restano sempre disponibili.
+function downloadSourceEnabled(item) {
+  if (!item || !isCatalogDownload(item)) return true;
+  const { type, source } = item.series;
+  return window.anyDomains?.enabledSources?.(type)?.includes(source) ?? true;
+}
+
+function restoreDownload(item) {
+  if (item?.source !== 'catalog' || !window.anyCatalogItems) return item;
+  const series = window.anyCatalogItems.restoreItem(item.series);
+  return series === item.series ? item : { ...item, series };
+}
+
 function catalogDownloadKey(item) {
   const model = window.anyCatalogItems;
-  if (!model?.valid(item) || (item.type === 'film' && item.source !== 'altadefinizione')) return null;
+  if (!model?.valid(item) || (item.type === 'film' && item.source !== 'streamingcommunity')) return null;
   return 'catalog:' + model.identity(item);
 }
 
@@ -162,6 +176,9 @@ async function removeDownloads(ids, message) {
 }
 
 async function retryDownload(id) {
+  const item = downloads.data?.items.find(row => row.id === id);
+  if (downloadState(item) !== 'error') return;
+  if (!downloadSourceEnabled(item)) return toast('Riattiva la fonte nelle impostazioni per riprovare il download.');
   try {
     applyDownloads(await postJson('/api/downloads/retry', { id }));
     scheduleDownloads(1500);
@@ -229,6 +246,7 @@ function stopStreamingPause(switching = false) {
 }
 
 function playDownloaded(item) {
+  item = restoreDownload(item);
   if (!validDownload(item)) return;
   if (isCatalogDownload(item)) {
     const current = catalogDownloadFor(item.series, item.episode.season, item.episode.episode);
@@ -265,7 +283,7 @@ async function refreshDownloads() {
 }
 
 function applyDownloads(data) {
-  data = { ...data, items: data.items.filter(validDownload) };
+  data = { ...data, items: data.items.map(restoreDownload).filter(validDownload) };
   downloads.data = data;
   downloads.byKey = new Map(data.items.map(item => [item.animeKey + ':' + item.episode.number, item]));
   downloads.matches = new WeakMap();
@@ -299,6 +317,7 @@ function rowStatus(item) {
   const status = downloadState(item);
   const pct = Math.round(item.progress * 100);
   if (status === 'missing') return 'Disco non collegato';
+  if (status === 'error' && !downloadSourceEnabled(item)) return 'Fonte disattivata';
   if (status === 'error') return item.error || 'Download non riuscito';
   if (status === 'queued') return downloads.data.pausedForStreaming ? 'In pausa' : 'In coda';
   if (status === 'downloading') {
@@ -330,7 +349,7 @@ function downloadRow(item) {
   const cancel = status === 'queued' || status === 'downloading';
   const actions = [];
   if (status === 'done') actions.push(`<button type="button" class="icon-btn dl-play" aria-label="Guarda ${esc(description)}" title="Guarda">${icon('player-play-filled')}</button>`);
-  if (status === 'error') actions.push(`<button type="button" class="icon-btn dl-retry" aria-label="Riprova il download di ${esc(description)}" title="Riprova">${icon('refresh')}</button>`);
+  if (status === 'error' && downloadSourceEnabled(item)) actions.push(`<button type="button" class="icon-btn dl-retry" aria-label="Riprova il download di ${esc(description)}" title="Riprova">${icon('refresh')}</button>`);
   actions.push(`<button type="button" class="icon-btn dl-remove" aria-label="${cancel ? 'Annulla' : 'Elimina'} il download di ${esc(description)}" title="${cancel ? 'Annulla' : 'Elimina'}">${icon(cancel ? 'x' : 'trash')}</button>`);
   row.innerHTML = `${rowBadge(item)}
     <div class="dl-row-text">
@@ -354,7 +373,11 @@ function downloadCount(rows) {
 
 function seriesFacts(rows) {
   const { series } = rows[0];
-  if (isMovieDownload(rows[0])) return [series.year, window.anyCatalogItems.sources[series.source]].filter(Boolean).join(' · ');
+  if (isMovieDownload(rows[0])) {
+    const source = downloadSourceEnabled(rows[0]) ? window.anyCatalogItems.sources[series.source]
+      : rows[0].status === 'done' ? 'File locale' : 'Film';
+    return [series.year, source].filter(Boolean).join(' · ');
+  }
   const done = rows.filter(item => item.status === 'done').length;
   const size = rows.reduce((sum, item) => sum + (item.bytes || 0), 0);
   const facts = [downloadCount(rows), formatBytes(size)];
@@ -369,7 +392,9 @@ function seriesGroup(rows, animeKey = rows[0].animeKey) {
   card.className = 'card dl-series';
   card.dataset.animeKey = animeKey;
   const removeGroup = !isMovieDownload(rows[0]);
-  const poster = !isCatalogDownload(rows[0]) || /^https:\/\//i.test(series.poster) ? series.poster : null;
+  const poster = isCatalogDownload(rows[0])
+    ? rows.find(row => downloadSourceEnabled(row) && /^https:\/\//i.test(row.series.poster))?.series.poster
+    : series.poster;
   card.innerHTML = `<header class="dl-series-head">
       <div class="dl-thumb">${cardPoster(poster)}</div>
       <div class="dl-series-text"><span class="title">${esc(series.title)}</span>
@@ -412,6 +437,12 @@ function renderStorage(data) {
     : data.pausedForStreaming ? 'I download sono in pausa durante la visione in streaming.' : '';
   $('#downloads-notice').textContent = notice;
 }
+
+document.addEventListener('anymine:playback-preference', () => {
+  // La coda e gli ID restano uguali, ma le azioni disponibili possono cambiare.
+  downloads.signature = '';
+  if (state.view === 'downloads') renderDownloads();
+});
 
 function renderDownloads() {
   const data = downloads.data;

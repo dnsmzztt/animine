@@ -2,7 +2,7 @@
 
 // Una sola scheda per titolo e anno, con un percorso distinto per ciascuna fonte.
 (() => {
-  const sources = { altadefinizione: 'AltaDefinizione', eurostreaming: 'Eurostreaming' };
+  const sources = { streamingcommunity: 'StreamingCommunity', eurostreaming: 'Eurostreaming' };
   const labels = { film: 'Film', tv: 'Serie TV' };
   const normalize = value => String(value).normalize('NFKC').toLocaleLowerCase('it')
     .replace(/[’‘]/g, "'").replace(/[–—]/g, '-').replace(/\s+/gu, ' ').trim();
@@ -15,11 +15,28 @@
   const valid = item => !!item && Object.hasOwn(sources, item.source) && Object.hasOwn(labels, item.type)
     && typeof item.title === 'string' && !!item.title.trim();
   const providers = item => (Array.isArray(item.sources) ? item.sources : [item.source])
-    .filter(source => Object.hasOwn(sources, source) && (item.type === 'tv' || source === 'altadefinizione'));
+    .filter(source => Object.hasOwn(sources, source) && (item.type === 'tv' || source === 'streamingcommunity'));
   const paths = item => Object.fromEntries(providers(item).map(source =>
     [source, item.detailPaths?.[source] || (source === item.source ? item.detailPath : null)])
     .filter(([, path]) => typeof path === 'string'));
   const byline = item => providers(item).map(provider => sources[provider]).join(' e ');
+
+  // Solo in lettura di librerie e backup precedenti. Gli identificativi dei
+  // due cataloghi sono indipendenti: ritrova la scheda per titolo e anno,
+  // senza inviare il vecchio percorso alla nuova fonte.
+  function restoreItem(item) {
+    const retired = 'altadefinizione';
+    const listed = Array.isArray(item?.sources) ? item.sources : [];
+    if (item?.source !== retired && !listed.includes(retired) && !item?.detailPaths?.[retired]) return item;
+    const migrate = id => id === retired ? 'streamingcommunity' : id;
+    const source = migrate(item.source);
+    const ids = [source, ...listed, ...Object.keys(item.detailPaths || {})].map(migrate);
+    const next = { ...item, source, sources: [...new Set(providers({ type: item.type, sources: ids }))] };
+    if (item.source === retired) delete next.detailPath;
+    next.detailPaths = paths(next);
+    if (next.detailPaths[source]) next.detailPath = next.detailPaths[source];
+    return next;
+  }
 
   // La chiave fisica resta invariata per i vecchi download. Per un titolo
   // rinominato o senza anno serve almeno un percorso condiviso sulla stessa fonte.
@@ -35,8 +52,8 @@
     // Conserva i remake separati. Una scheda senza anno si può associare solo
     // se non ci sono due edizioni omonime nel catalogo.
     const all = items.filter(item => valid(item) && providers(item).length).map(item => {
-      if (item.type !== 'film' || item.source === 'altadefinizione') return item;
-      return { ...item, source: 'altadefinizione', detailPath: item.detailPaths?.altadefinizione };
+      if (item.type !== 'film' || item.source === 'streamingcommunity') return item;
+      return { ...item, source: 'streamingcommunity', detailPath: item.detailPaths?.streamingcommunity };
     });
     const years = new Map();
     for (const item of all) {
@@ -150,7 +167,7 @@
     return results.sort((a, b) => a.rank - b.rank).map(match => match.item);
   }
 
-  const model = { sources, labels, normalize, lookupTitle, valid, identity, sameTitle, byline, merge, combine, createArchive, search };
+  const model = { sources, labels, normalize, lookupTitle, valid, restoreItem, identity, sameTitle, byline, merge, combine, createArchive, search };
   if (typeof module !== 'undefined') module.exports = model;
   else window.anyCatalogItems = model;
 })();

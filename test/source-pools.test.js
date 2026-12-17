@@ -9,7 +9,7 @@ const path = require('node:path');
 const https = require('node:https');
 const { Readable } = require('node:stream');
 const { EventEmitter } = require('node:events');
-const { createDomainRegistry, defaults, publicLookup } = require('../source-domains');
+const { createDomainRegistry, defaults, publicLookup, canFailover } = require('../source-domains');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'anymine-domains-'));
 const previous = process.env.ANYMINE_DATA_DIR;
 process.env.ANYMINE_DATA_DIR = dir;
@@ -18,20 +18,32 @@ after(() => {
   else process.env.ANYMINE_DATA_DIR = previous;
   fs.rmSync(dir, { recursive: true, force: true });
 });
+const sc = 'streamingcommunity';
+const ing = 'https://streamingcommunityz.ing';
+const eat = 'https://streamingcommunityz.eat';
 const manifest = 'https://raw.githubusercontent.com/dnsmzztt/anymine/main/source-pools.json';
 const unity = { status: 200, text: JSON.stringify({ data: [{ id: 2, slug: 'test', title: 'Test', variants: [] }] }) };
 const euro = { status: 200, text: '<title>Eurostreaming - Film e serie</title><a href="/film/uno">Uno</a><a href="/serie/due">Due</a>' };
-const alta = { status: 200, text: '<title>Altadefinizione</title><a href="/serie-tv/1-uno-streaming.html">Uno</a><a href="/azione/2-due-streaming.html">Due</a>' };
+function home(titles) {
+  const data = { component: 'Home/Home', props: { sliders: [{ name: 'latest', label: 'Novità', titles }] } };
+  return '<title inertia>StreamingCommunity</title><div id="app" data-page="' +
+    JSON.stringify(data).replaceAll('"', '&quot;') + '"></div>';
+}
+const community = { status: 200, text: home([
+  { id: 1, slug: 'uno', name: 'Uno', type: 'tv', public: 1 },
+  { id: 2, slug: 'due', name: 'Due', type: 'movie', public: 1 },
+]) };
 const fail = { status: 403, text: 'Forbidden' };
 
 test('mantiene distinti i due cataloghi HTML, blocchi e pagine generiche non attivano una fonte', async () => {
   let response = fail;
   const registry = createDomainRegistry(async () => response);
-  for (const [source, catalog, other] of [['altadefinizione', alta, euro], ['eurostreaming', euro, alta]]) {
+  for (const [source, catalog, other] of [['streamingcommunity', community, euro], ['eurostreaming', euro, community]]) {
     assert.equal(registry.state[source].origin, null);
-    assert.deepEqual(registry.state[source].pool.map(r => r.origin), [defaults[source]]);
+    assert.deepEqual(registry.state[source].pool.map(r => r.origin), source === sc ? [ing, eat] : [defaults[source]]);
     for (response of [fail, other, { status: 200, text: '<title>Domain for sale</title>' },
-      { status: 200, text: catalog.text.replaceAll('href="/', 'href="https://altro.test/') }]) {
+      { status: 200, text: source === 'streamingcommunity' ? catalog.text.replace('data-page=', 'invalid=') :
+        catalog.text.replaceAll('href="/', 'href="https://altro.test/') }]) {
       const bad = await registry.check(source, { force: true });
       assert.equal(bad.ok, false);
       assert.equal(bad.origin, null);
@@ -136,7 +148,7 @@ test('la lista condivisa è un GET fisso senza redirect, si aggiorna senza ritar
       assert.equal(options.method ?? 'GET', 'GET');
       assert.ok(options.maxBytes <= 16384);
       await waiting;
-      return { status: 200, text: JSON.stringify({ unity: [], saturn: [], eurostreaming: [extra], altadefinizione: [] }) };
+      return { status: 200, text: JSON.stringify({ unity: [], saturn: [], eurostreaming: [extra], streamingcommunity: [] }) };
     }
     return url === extra + '/' ? euro : fail;
   });
@@ -145,7 +157,7 @@ test('la lista condivisa è un GET fisso senza redirect, si aggiorna senza ritar
   assert.equal(first, second);
   await new Promise(resolve => setImmediate(resolve));
   assert.ok(visits.includes(defaults.unity+'/api/top-anime'));
-  assert.ok(visits.includes(defaults.altadefinizione+'/'));
+  assert.ok(visits.includes(defaults.streamingcommunity+'/'));
   release();
   const state = await first;
   assert.equal(state.eurostreaming.origin, extra);
@@ -156,7 +168,7 @@ test('la lista condivisa è un GET fisso senza redirect, si aggiorna senza ritar
 
 test('ignora errori, liste troppo grandi e manifest non coerenti senza perdere i candidati salvati', async () => {
   for (const resp of [{ status:404 }, {status:200,text:'<html>404</html>'}, {status:200,text:' '.repeat(16385)},
-    {status:200,text:JSON.stringify({unity:['https://animeunity.example'], saturn:[], eurostreaming:['https://example.org'], altadefinizione:[]})}]) {
+    {status:200,text:JSON.stringify({unity:['https://animeunity.example'], saturn:[], eurostreaming:['https://example.org'], streamingcommunity:[]})}]) {
     const registry = createDomainRegistry(async url => url === manifest ? resp : fail,
       { pools: { unity: { remote: ['https://animeunity.previous'] } } });
     const data=await registry.refresh();
@@ -236,19 +248,13 @@ test('il client HTTP interrompe le risposte che superano il limite dichiarato', 
 });
 
 test('condivide il GET iniziale e conserva solo serie da Eurostreaming, con percorsi relativi alle schede', async () => {
-  const film = '/drammatico/91-il-ritorno-streaming.html';
-  const tv = '/serie-tv/92-lisola-streaming.html';
-  const poster = 'https://img.altadefinizionex.press/t/p/w300/abcd1234.jpg';
+  const film = '/it/titles/91-il-ritorno', tv = '/it/titles/92-lisola';
   const pages = {
-    altadefinizione: `<title>Altadefinizione (2026)</title>
-      <a href="${film}">Riproduci</a>
-      <a href="${film}" data-title="Il ritorno" data-id="91" data-kind="movie" data-year="2026" data-plot="Una storia d&#x27;amore.">
-        <img src="${poster}" onerror="bad()" alt="Il ritorno"/></a>
-      <a href="${tv}" data-title="L&#x27;isola" data-id="92" data-kind="series" data-year="2024">
-        <img src="https://invalid.example/poster.jpg"/></a>
-      <a href="${tv}" data-title="Duplicato" data-id="92" data-kind="series">Duplicato</a>
-      <a href="/serie-tv/93-falso-streaming.html" data-title="Tipo errato" data-kind="movie">Altro</a>
-      <a href="/azione/94-wrong-streaming.html" data-title="ID errato" data-kind="movie" data-id="97">Altro</a>`,
+    streamingcommunity: home([
+      { id: 91, slug: 'il-ritorno', name: 'Il ritorno', type: 'movie', release_date: '2026-03-16', plot: "Una storia d'amore.", public: 1 },
+      { id: 92, slug: 'lisola', name: "L'isola", type: 'tv', release_date: '2024-01-03', public: 1 },
+      { id: 93, slug: '../wrong', name: "Altro", type: 'movie', public: 1 },
+    ]),
     eurostreaming: `<title>Eurostreaming - Film e Serie TV</title>
       <a href="${defaults.eurostreaming}/film/uno/"><img src="https://image.tmdb.org/t/p/w300/asd.jpg" alt="Uno &amp; due (2022)"></a>
       <a href="/serie/esempio">Stagioni</a>
@@ -267,17 +273,18 @@ test('condivide il GET iniziale e conserva solo serie da Eurostreaming, con perc
     return source ? { status: 200, text: pages[source] } : fail;
   });
   const refresh = registry.refresh();
-  const [a, e] = await Promise.all([registry.catalog('altadefinizione'), registry.catalog('eurostreaming')]);
+  const [a, e] = await Promise.all([registry.catalog('streamingcommunity'), registry.catalog('eurostreaming')]);
   await refresh;
   assert.ok(a.ok && a.checkedAt > 0 && e.ok && e.checkedAt > 0);
-  assert.deepEqual(a.items, [
-    { type: 'film', title: 'Il ritorno', year: 2026, poster, description: "Una storia d'amore.", detailPath: film },
+  assert.deepEqual(a.items.map(({ type, title, year, detailPath }) => ({ type, title, year, detailPath })), [
+    { type: 'film', title: 'Il ritorno', year: 2026, detailPath: film },
     { type: 'tv', title: "L'isola", year: 2024, detailPath: tv },
   ]);
+  assert.equal(a.items[0].description, "Una storia d'amore.");
   assert.deepEqual(e.items, [
     { type: 'tv', title: 'Stagioni', detailPath: '/serie/esempio' },
   ]);
-  assert.deepEqual(await registry.catalog('altadefinizione'), a);
+  assert.deepEqual(await registry.catalog('streamingcommunity'), a);
   assert.deepEqual(await registry.catalog('eurostreaming'), e);
   for (const source of Object.keys(pages)) {
     assert.equal(visits.filter(url => url === defaults[source] + '/').length, 1);
@@ -306,7 +313,7 @@ test('il catalogo in sola lettura è disponibile solo sul desktop e accetta solo
   const server = require('../server');
   const original = sources.domains;
   const previous = process.env.ANYMINE_BUILD;
-  sources.domains = createDomainRegistry(async url => url === defaults.altadefinizione + '/' ? alta : fail);
+  sources.domains = createDomainRegistry(async url => url === defaults.streamingcommunity + '/' ? community : fail);
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(async () => {
     sources.domains = original;
@@ -315,22 +322,204 @@ test('il catalogo in sola lettura è disponibile solo sul desktop e accetta solo
     await new Promise(resolve => server.close(resolve));
   });
   const base = 'http://127.0.0.1:' + server.address().port + '/api/preview-catalog?source=';
-  assert.equal((await fetch(base + 'altadefinizione')).status, 404);
+  assert.equal((await fetch(base + 'streamingcommunity')).status, 404);
   process.env.ANYMINE_BUILD = 'android';
-  assert.equal((await fetch(base + 'altadefinizione')).status, 404);
+  assert.equal((await fetch(base + 'streamingcommunity')).status, 404);
   process.env.ANYMINE_BUILD = 'desktop';
   assert.match(await (await fetch(new URL('/', base))).text(), /<html lang="it" class="anymine">/);
   for (const source of ['', 'unity', 'saturn', '__proto__', 'https://example.com']) {
     assert.equal((await fetch(base + source)).status, 400);
   }
   assert.equal((await fetch(base + 'eurostreaming', { method: 'POST' })).status, 404);
-  const a = await (await fetch(base + 'altadefinizione')).json();
-  assert.equal(a.source, 'altadefinizione');
+  const a = await (await fetch(base + 'streamingcommunity')).json();
+  assert.equal(a.source, 'streamingcommunity');
+  assert.equal(a.origin, ing);
   assert.equal(a.ok, true);
   // Mantiene l'ordine editoriale del sito anche quando film e serie sono alternati.
-  assert.deepEqual(a.items, [{ title: 'Uno', type: 'tv', detailPath: '/serie-tv/1-uno-streaming.html' },
-    { title: 'Due', type: 'film', detailPath: '/azione/2-due-streaming.html' }]);
+  assert.deepEqual(a.items.map(({ title, type, detailPath }) => ({ title, type, detailPath })), [{ title: 'Uno', type: 'tv', detailPath: '/it/titles/1-uno' },
+    { title: 'Due', type: 'film', detailPath: '/it/titles/2-due' }]);
   const e = await (await fetch(base + 'eurostreaming')).json();
   assert.equal(e.ok, false);
   assert.deepEqual(e.items, []);
+});
+
+test('un vecchio dominio personale non viene usato come indirizzo di StreamingCommunity', async () => {
+  const calls = [];
+  const registry = createDomainRegistry(async url => { calls.push(url); return community; },
+    { altadefinizione: 'https://altadefinizionex.press' });
+  assert.equal((await registry.check(sc)).origin, ing);
+  for (const candidate of ['https://altadefinizionex.press', 'https://streamingcommunityz.eat.evil.com',
+    'http://streamingcommunityz.eat', 'https://user@streamingcommunityz.eat']) {
+    await assert.rejects(registry.check('streamingcommunity', { candidate }), /HTTPS/);
+  }
+  assert.deepEqual(calls, [ing + '/']);
+});
+
+test('aggiorna le altre fonti anche con un elenco precedente o un dominio film estraneo', async () => {
+  const extra = 'https://animeunity.example';
+  const keep = 'https://streamingcommunityz.previous';
+  for (const old of [{ altadefinizione: ['https://example.invalid'] }, { streamingcommunity: ['https://example.invalid'] }]) {
+    const calls = [];
+    const registry = createDomainRegistry(async url => {
+      calls.push(url);
+      return url === manifest ? { status: 200, text: JSON.stringify({ unity: [extra], saturn: [], eurostreaming: [], ...old }) } : fail;
+    }, { pools: { streamingcommunity: { remote: [keep] } } });
+    const data = await registry.refresh();
+    assert.ok(data.unity.pool.some(row => row.origin === extra));
+    assert.deepEqual(data.streamingcommunity.pool.map(row => row.origin), [keep, ing, eat]);
+    assert.ok(!calls.some(url => url.includes('example.invalid')));
+  }
+});
+
+test('un reset temporaneo consente una nuova verifica del catalogo, un rifiuto HTTP resta in cache', async t => {
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  for (const reset of [true, false]) {
+    let connected = false;
+    const read = t.mock.fn(async () => {
+      if (connected) return community;
+      if (reset) throw Object.assign(new Error('reset'), { code: 'ECONNRESET' });
+      return fail;
+    });
+    const registry = createDomainRegistry(read);
+    assert.equal((await registry.catalog('streamingcommunity')).ok, false);
+    now += 1000;
+    assert.equal((await registry.catalog('streamingcommunity')).ok, false);
+    assert.equal(read.mock.callCount(), 2);
+    connected = true;
+    now += 5000;
+    assert.equal((await registry.catalog('streamingcommunity')).ok, reset);
+    assert.equal(read.mock.callCount(), reset ? 3 : 2);
+  }
+});
+
+test('classifica solo errori di rete e HTTP 5xx per il cambio di dominio ad app aperta', () => {
+  for (const code of ['ENOTFOUND', 'ECONNRESET', 'ETIMEDOUT', 'ERR_CERT_DATE_INVALID', -7, -105, -101, -356]) {
+    assert.equal(canFailover({ code }), true, String(code));
+  }
+  assert.equal(canFailover(new Error('net::ERR_QUIC_PROTOCOL_ERROR')), true);
+  assert.equal(canFailover({ cause: { code: 'ECONNREFUSED' } }), true);
+  assert.equal(canFailover(null, 503), true);
+  for (const status of [200, 302, 401, 403, 404, 429, 451]) assert.equal(canFailover(null, status), false);
+  for (const code of [-3, -20, 'ABORT_ERR', 'ERR_BLOCKED_BY_CLIENT', 'EACCES']) assert.equal(canFailover({ code }), false);
+  assert.equal(canFailover(new Error('parametri non validi')), false);
+});
+
+test('il dominio già salvato può indirizzare alla nuova home e il successivo avvio ne ricorda la scelta', async () => {
+  for (const redirected of [false, true]) {
+    const saved = { [sc]: eat }, urls = [];
+    const read = async url => {
+      urls.push(url);
+      if (url === eat + '/') {
+        if (redirected) return { status: 301, headers: { location: ing + '/it?old=1' } };
+        throw Object.assign(new Error(), { code: 'ECONNRESET' });
+      }
+      return url === ing + '/' ? community : fail;
+    };
+    const registry = createDomainRegistry(read, saved, (source, origin) => { saved[source] = origin; });
+    const data = await registry.catalog(sc);
+    assert.ok(data.ok && data.items.length === 2);
+    assert.equal(data.origin, ing);
+    const previous = registry.state[sc].pool.find(row => row.origin === eat);
+    assert.equal(previous.redirectTo, redirected ? ing : undefined);
+    assert.equal(saved[sc], ing);
+    assert.deepEqual(urls, [eat + '/', ing + '/']);
+    urls.length = 0;
+    assert.equal((await createDomainRegistry(read, saved).catalog(sc)).origin, ing);
+    assert.deepEqual(urls, [ing + '/']);
+  }
+});
+
+test('il cambio durante la sessione condivide la verifica, non riprova il dominio caduto e ignora errori in ritardo', async () => {
+  let resume;
+  const wait = new Promise(resolve => { resume = resolve; });
+  const calls = [], writes = [];
+  const registry = createDomainRegistry(async url => {
+    calls.push(url);
+    if (url === ing + '/') await wait;
+    return community;
+  }, { [sc]: eat }, (_, origin) => writes.push(origin));
+  await registry.check(sc);
+  const a = registry.failover(sc, eat), b = registry.failover(sc, eat);
+  const c = registry.catalog(sc);
+  resume();
+  const result = await Promise.all([a, b, c]);
+  assert.ok(result.every(row => row.ok && row.origin === ing));
+  assert.equal(registry.state[sc].pool.find(r => r.origin === eat).ok, false);
+  assert.equal((await registry.failover(sc, eat)).origin, ing);
+  assert.deepEqual(calls, [eat + '/', ing + '/']);
+  assert.deepEqual(writes, [ing]);
+});
+
+test('la destinazione del redirect è solo un suggerimento, mai un URL da aprire direttamente', async () => {
+  const calls = [];
+  const next = 'https://streamingcommunityz.example';
+  const registry = createDomainRegistry(async url => { calls.push(url); return community; });
+  await registry.check(sc);
+  for (const bad of [ing + '/login', 'http://streamingcommunityz.example/', 'https://example.org/', 'https://user@streamingcommunityz.example']) {
+    assert.equal((await registry.failover(sc, ing, bad)).ok, false);
+    assert.equal(registry.state[sc].origin, ing);
+  }
+  assert.deepEqual(calls, [ing + '/']);
+  const state = await registry.failover(sc, ing, next + '/it/watch/1?secret=private');
+  assert.equal(state.origin, next);
+  assert.deepEqual(calls, [ing + '/', next + '/']);
+  assert.equal(JSON.stringify(state).includes('secret'), false);
+  await assert.rejects(registry.failover('unity', defaults.unity), /Fonte non valida/);
+});
+
+test('evita cicli di redirect e pagine generiche, senza sostituire l’ultimo indirizzo salvato', async () => {
+  for (const bad of [{ status: 302, headers: { location: ing } }, { status: 200, text: '<title>StreamingCommunity</title>' }]) {
+    const calls = [];
+    const registry = createDomainRegistry(async url => { calls.push(url); return url === ing + '/' ? community : bad; });
+    await registry.check(sc);
+    const state = await registry.failover(sc, ing);
+    assert.equal(state.ok, false);
+    assert.equal(state.origin, ing);
+    assert.deepEqual((await registry.catalog(sc)).items, []);
+    assert.deepEqual(calls, [ing + '/', eat + '/']);
+  }
+});
+
+test('una riserva lenta non blocca la home e non annulla un passaggio successivo', async () => {
+  let hold;
+  const delayed = new Promise(resolve => { hold = resolve; });
+  let checks = 0;
+  const registry = createDomainRegistry(async url => {
+    if (url === eat + '/' && ++checks === 1) return delayed;
+    return url === ing + '/' || url === eat + '/' ? community : fail;
+  });
+  const refresh = registry.refresh();
+  assert.equal((await registry.catalog(sc)).origin, ing);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(checks, 1);
+  assert.equal((await registry.failover(sc, ing)).origin, eat);
+  hold(fail);
+  await refresh;
+  assert.equal((await registry.catalog(sc)).origin, eat);
+  assert.equal(registry.state[sc].pool[0].ok, true);
+});
+
+test('le copertine ricevono solo le origini SC confermate e mai percorsi, domini scartati o altre fonti', async () => {
+  const events = [];
+  const registry = createDomainRegistry(async url => url === defaults.eurostreaming + '/' ? euro :
+    url === ing + '/' || url === eat + '/' ? community : fail);
+  const unsubscribe = registry.onCatalogOrigin(origin => events.push(origin));
+  await registry.check('eurostreaming');
+  await registry.check(sc);
+  await registry.check(sc, { force: true });
+  await assert.rejects(registry.check(sc, { candidate: 'https://streamingcommunityz.example' }));
+  await registry.failover(sc, ing, eat + '/it/archive?search=private');
+  unsubscribe();
+  await registry.failover(sc, eat);
+  assert.deepEqual(events, [ing, eat]);
+});
+
+test('un vecchio dominio che inoltra a quello attivo non è segnalato come una copia autonoma', async () => {
+  const registry = createDomainRegistry(async url => url === eat + '/' ?
+    { status: 301, headers: { location: ing + '/it' } } : url === ing + '/' ? community : fail);
+  const state = (await registry.refresh())[sc];
+  assert.equal(state.origin, ing);
+  assert.equal(state.pool.find(row => row.origin === eat).redirectTo, ing);
+  assert.equal(state.pool.find(row => row.origin === ing).redirectTo, undefined);
 });

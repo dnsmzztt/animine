@@ -54,14 +54,16 @@ function clean({ source, animeKey, series, episode, version }) {
 // Solo il processo desktop può consegnare un file pubblico già riconosciuto
 // dal lettore. Non accettare questo formato nella coda HTTP degli anime.
 function catalogRequest(request, complete = false) {
-  const { identity, valid, sources } = require('../public/anymine/catalog-items');
+  const { identity, valid, sources, restoreItem } = require('../public/anymine/catalog-items');
   const { validDetail } = require('../preview-details');
-  const { source, series, episode, animeKey, stream } = request || {};
+  const { source, episode, animeKey, stream } = request || {};
+  // La migrazione riguarda solo i file locali già completati.
+  const series = complete ? restoreItem(request?.series) : request?.series;
   const part = ep => Number.isSafeInteger(ep?.season) && ep.season > 0 && ep.season <= 9999 &&
     Number.isSafeInteger(ep.episode) && ep.episode > 0 && ep.episode <= 9999;
   const film = series?.type === 'film';
   if (source !== 'catalog' || typeof series?.source !== 'string' || typeof series.type !== 'string' ||
-      !valid(series) || !text(series.title, 300) || (film && series.source !== 'altadefinizione') ||
+      !valid(series) || !text(series.title, 300) || (film && series.source !== 'streamingcommunity') ||
       (series.year != null && typeof series.year !== 'string' && !Number.isSafeInteger(series.year)) ||
       animeKey !== 'catalog:' + identity(series) || !part(episode) ||
       episode.number !== episode.season + '.' + episode.episode ||
@@ -83,7 +85,7 @@ function catalogRequest(request, complete = false) {
   item.sources = [item.source];
   item.detailPaths = {};
   for (const provider of Object.keys(sources)) {
-    if (film && provider !== 'altadefinizione') continue;
+    if (film && provider !== 'streamingcommunity') continue;
     if (provider !== item.source && Array.isArray(series.sources) && series.sources.includes(provider)) item.sources.push(provider);
     const path = series.detailPaths?.[provider] || (provider === item.source && series.detailPath);
     if (validDetail(provider, path, item.type)) {

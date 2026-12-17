@@ -8,7 +8,7 @@ const path = require('node:path');
 const model = require('../public/anymine/catalog-items');
 const script = fs.readFileSync(path.join(__dirname, '../public/anymine/progress.js'), 'utf8');
 
-const movie = { type: 'film', source: 'altadefinizione', title: 'Ritorno', year: 2022 };
+const movie = { type: 'film', source: 'streamingcommunity', title: 'Ritorno', year: 2022 };
 const series = { type: 'tv', source: 'eurostreaming', title: 'Ritorno', year: 2022, detailPath: '/serie/ritorno/' };
 const episode = { season: 1, episode: 1, position: 13.45, duration: 52.75, completed: false };
 
@@ -22,7 +22,7 @@ function open(storage = new Map()) {
 test('mantiene una posizione per episodio, indipendente dalla fonte e dal film omonimo', () => {
   const storage = new Map([['anymine:source', 'saturn']]);
   const progress = open(storage);
-  const alternate = { ...series, source: 'altadefinizione', detailPath: '/serie/13-ritorno-streaming.html' };
+  const alternate = { ...series, source: 'streamingcommunity', detailPath: '/it/titles/13-ritorno' };
   progress.save(movie, { position: 10, duration: 150 });
   progress.save({ ...series, stream: 'non archiviare' }, episode);
   progress.save(series, { ...episode, episode: 2 });
@@ -33,7 +33,7 @@ test('mantiene una posizione per episodio, indipendente dalla fonte e dal film o
   assert.equal(after.get(alternate, 1, 2).position, episode.position);
   assert.equal(after.latest(series).episode, 1);
   assert.equal(after.latest(series).item.detailPaths.eurostreaming, series.detailPath);
-  assert.equal(after.latest(series).item.detailPaths.altadefinizione, alternate.detailPath);
+  assert.equal(after.latest(series).item.detailPaths.streamingcommunity, alternate.detailPath);
   assert.equal(after.get(movie, 1, 1).position, 10);
   assert.equal(after.latest({ ...movie, year: 1996 }), null);
   assert.equal(storage.size, 2);
@@ -41,21 +41,21 @@ test('mantiene una posizione per episodio, indipendente dalla fonte e dal film o
   assert.doesNotMatch([...storage.values()].join(''), /non archiviare/);
 });
 
-test('riapre un film importato dalla vecchia scheda con il solo percorso di AltaDefinizione', () => {
+test('riapre un film importato dalla vecchia scheda con il solo percorso di StreamingCommunity', () => {
   const storage = new Map();
-  const detailPath = '/azione/23-ritorno-streaming.html';
+  const detailPath = '/it/titles/23-ritorno';
   const [imported] = model.merge([{
-    ...movie, source: 'eurostreaming', sources: ['eurostreaming', 'altadefinizione'], detailPath: '/ritorno/',
-    detailPaths: { eurostreaming: '/ritorno/', altadefinizione: detailPath },
+    ...movie, source: 'eurostreaming', sources: ['eurostreaming', 'streamingcommunity'], detailPath: '/ritorno/',
+    detailPaths: { eurostreaming: '/ritorno/', streamingcommunity: detailPath },
   }]);
   const progress = open(storage);
   progress.save(imported, episode);
   const resumed = open(storage).resume('film')[0].item;
-  assert.equal(resumed.source, 'altadefinizione');
+  assert.equal(resumed.source, 'streamingcommunity');
   assert.equal(resumed.detailPath, detailPath);
-  assert.deepEqual(Object.keys(resumed.detailPaths), ['altadefinizione']);
-  assert.equal(resumed.detailPaths.altadefinizione, detailPath);
-  assert.equal(model.byline(resumed), 'AltaDefinizione');
+  assert.deepEqual(Object.keys(resumed.detailPaths), ['streamingcommunity']);
+  assert.equal(resumed.detailPaths.streamingcommunity, detailPath);
+  assert.equal(model.byline(resumed), 'StreamingCommunity');
   assert.doesNotMatch([...storage.values()].join(''), /eurostreaming/);
 });
 
@@ -130,7 +130,7 @@ test('recupera e aggiorna i progressi già salvati con la vecchia fonte dei film
   const storage = new Map([[key, JSON.stringify([{ item, records: [{ ...episode, updatedAt: 750 }] }])]]);
   const progress = open(storage);
   const resumed = progress.resume('film')[0].item;
-  assert.equal(resumed.source, 'altadefinizione');
+  assert.equal(resumed.source, 'streamingcommunity');
   assert.equal(resumed.detailPath, undefined);
   progress.save(resumed, { ...episode, position: 18 });
   assert.equal(open(storage).get(movie).position, 18);
@@ -361,12 +361,12 @@ test('un errore di scrittura esplicita lascia inalterati i dati e permette di ri
 test('un titolo con il suffisso Serie TV conserva la ripresa nella scheda mista e dopo il riavvio', () => {
   const storage = new Map();
   const euro = { ...series, title: 'Ritorno (Serie TV)', year: undefined };
-  const alta = { ...series, source: 'altadefinizione', detailPath: '/serie-tv/100-ritorno-streaming.html' };
-  const [mixed] = model.merge([euro, alta]);
+  const community = { ...series, source: 'streamingcommunity', detailPath: '/it/titles/100-ritorno' };
+  const [mixed] = model.merge([euro, community]);
   const progress = open(storage);
   assert.notEqual(model.identity(euro), model.identity(mixed));
   assert.equal(model.sameTitle(euro, mixed), true);
-  assert.equal(model.sameTitle(euro, alta), false);
+  assert.equal(model.sameTitle(euro, community), false);
   assert.equal(model.sameTitle({ ...euro, year: 1998 }, mixed), false);
   assert.equal(model.sameTitle({ ...euro, type: 'film' }, mixed), false);
   assert.equal(model.sameTitle({ ...euro, title: 'Andata' }, mixed), false);
@@ -383,4 +383,34 @@ test('un titolo con il suffisso Serie TV conserva la ripresa nella scheda mista 
   assert.equal(restored.inResume(mixed), true);
   restored.clear(mixed);
   assert.equal(restored.latest(euro), null);
+});
+
+test('migra la cronologia locale del vecchio catalogo mantenendo ordine, episodi nascosti e anno dei remake', () => {
+  const key = 'anymine:preview:online-progress:v1';
+  const old = 'altadefinizione';
+  const path = '/serie-tv/13-ritorno-streaming.html';
+  const show = { ...series, source: old, detailPath: path, sources: [old, 'eurostreaming'],
+    detailPaths: { [old]: path, eurostreaming: '/ritorno/' } };
+  const film = { ...movie, source: old, detailPath: '/azione/23-ritorno-streaming.html' };
+  const order = [1, 2].map(n => ({ season: 1, episode: n }));
+  const storage = new Map([[key, JSON.stringify([
+    { item: show, order, hiddenAt: 900, records: [{ ...episode, completed: true, updatedAt: 850 }] },
+    { item: film, records: [{ ...episode, updatedAt: 830 }] },
+    { item: { ...film, year: 1990 }, records: [{ ...episode, position: 11, updatedAt: 820 }] },
+  ])]]);
+  const progress = open(storage);
+  assert.equal(progress.history().length, 3);
+  assert.equal(progress.resume('tv').length, 0);
+  assert.equal(progress.resumeFor(series).episode, 2);
+  assert.equal(progress.get(movie).position, episode.position);
+  assert.equal(progress.get({ ...movie, year: 1990 }).position, 11);
+  assert.equal(progress.latest(series).item.detailPaths.eurostreaming, '/ritorno/');
+  assert.equal(progress.latest(series).item.detailPath, undefined);
+  assert.doesNotMatch(JSON.stringify(progress.exportData()), /altadefinizione|-streaming\.html/);
+  progress.save({ ...movie, detailPath: '/it/titles/66782-ritorno' }, { ...episode, position: 22 });
+  const restored = open(storage);
+  assert.equal(restored.history().length, 3);
+  assert.equal(restored.get(movie).position, 22);
+  assert.equal(restored.latest(movie).item.detailPaths.streamingcommunity, '/it/titles/66782-ritorno');
+  assert.doesNotMatch(storage.get(key), /altadefinizione|-streaming\.html/);
 });

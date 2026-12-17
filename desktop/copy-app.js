@@ -29,7 +29,7 @@ function copyApp(bundle, extraFiles = [], preview = false) {
   const root = path.resolve(__dirname, '..');
   const examples = new Set(['library.js', 'art.jpg'].map(file => path.join(root, 'public/anymine', file)));
   for (const name of [
-    'package.json', 'server.js', 'sources.js', 'source-domains.js', 'source-pools.json', 'catalog-parser.js', 'store.js', 'downloads',
+    'package.json', 'server.js', 'sources.js', 'source-domains.js', 'source-pools.json', 'catalog-parser.js', 'streaming-community.js', 'store.js', 'downloads',
     'desktop/catalog-client.js', 'desktop/online-player.js', 'desktop/media-surface.js', 'desktop/player-fullscreen.js', 'preview-browse.js', 'preview-details.js',
     'desktop/main.js', 'desktop/profile.js', 'desktop/preload.js', 'desktop/updater.js', 'desktop/update-feed.js',
     'desktop/update-installer.js', 'public', ...extraFiles,

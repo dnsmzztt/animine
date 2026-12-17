@@ -23,7 +23,7 @@ function catalogUrl(value, origin, base) {
   let url;
   try { url = new URL(value, base); } catch { throw invalid(); }
   if (url.protocol !== 'https:' || url.username || url.password || url.port || url.search || url.hash ||
-      !['v.vidxgo.co', 'maxstream.video', 'www.maxstream.video'].includes(url.hostname) ||
+      !['vixcloud.cc', 'maxstream.video', 'www.maxstream.video'].includes(url.hostname) ||
       (origin && url.origin !== origin)) throw invalid();
   return url;
 }

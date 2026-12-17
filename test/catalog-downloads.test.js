@@ -16,8 +16,8 @@ const { itemId, ROOT } = require('../downloads/manager');
 const origin = 'https://maxstream.video';
 
 function request(format = 'mp4', film = false) {
-  const series = { source: film ? 'altadefinizione' : 'eurostreaming', type: film ? 'film' : 'tv',
-    title: 'Prova', year: 2025, poster: 'https://example.invalid/poster.jpg', detailPath: film ? '/film/123-prova-streaming.html' : '/prova/' };
+  const series = { source: film ? 'streamingcommunity' : 'eurostreaming', type: film ? 'film' : 'tv',
+    title: 'Prova', year: 2025, poster: 'https://example.invalid/poster.jpg', detailPath: film ? '/it/titles/123-prova' : '/prova/' };
   const episode = film ? { season: 1, episode: 1, number: '1.1' } :
     { season: 1, episode: 2, number: '1.2', title: 'Prova due', next: { season: 2, episode: 1 } };
   return { source: 'catalog', animeKey: 'catalog:' + identity(series), series, episode,
@@ -79,7 +79,7 @@ test('la coda riservata al desktop non è accessibile via HTTP, web o Android', 
 test('URL anonimi e metadati convalidati prima di accodare', async t => {
   const { service } = await setup(t);
   const app = service();
-  for (const host of ['v.vidxgo.co', 'maxstream.video', 'www.maxstream.video']) {
+  for (const host of ['vixcloud.cc', 'maxstream.video', 'www.maxstream.video']) {
     assert.equal(catalogUrl('https://' + host + '/a.mp4').hostname, host);
   }
   for (const url of ['http://maxstream.video/a.mp4', 'https://maxstream.video:443/a.mp4',
@@ -147,7 +147,7 @@ test('playlist protette, parametri e cambi di origine sono rifiutati prima di ri
   const bytes = t.mock.method(nodeHttp, 'bytes', async () => ({ status: 403 }));
   for (const line of ['#EXT-X-KEY:METHOD=AES-128,URI="key.bin"\nvideo.ts',
     '#EXT-X-SESSION-KEY:METHOD=SAMPLE-AES,URI="key.bin"\nvideo.ts',
-    '#EXT-X-STREAM-INF:BANDWIDTH=2000\nhttps://v.vidxgo.co/variant.m3u8',
+    '#EXT-X-STREAM-INF:BANDWIDTH=2000\nhttps://vixcloud.cc/variant.m3u8',
     '#EXT-X-MAP:URI="https://example.invalid/init.mp4"\nvideo.ts', 'video.ts?token=1',
     '#EXT-X-MAP:URI=https://maxstream.video:443/init.mp4\nvideo.ts',
     'https://maxstream.video:443/video.ts', 'https://example.invalid/video.ts']) {
@@ -163,7 +163,7 @@ test('playlist protette, parametri e cambi di origine sono rifiutati prima di ri
 
 test('un reindirizzamento verso un altro host viene bloccato prima della seconda connessione', async t => {
   const get = t.mock.method(https, 'get', (_url, _options, callback) => {
-    queueMicrotask(() => callback({ statusCode: 302, headers: { location: 'https://v.vidxgo.co/film.mp4' }, resume() {} }));
+    queueMicrotask(() => callback({ statusCode: 302, headers: { location: 'https://vixcloud.cc/film.mp4' }, resume() {} }));
     return new EventEmitter();
   });
   await assert.rejects(nodeHttp.text(origin + '/film.mp4', { catalogOrigin: origin }), /Reindirizzamento/);
@@ -222,4 +222,31 @@ test('un indice esterno non può avviare o riattivare un download del catalogo',
   assert.deepEqual((await api(app)).data.items, []);
   await app.manager.idle();
   assert.equal(call.mock.callCount(), 0);
+});
+
+test('un vecchio film completato conserva file e ID senza riutilizzare indirizzi della fonte ritirata', async t => {
+  const { service, index, mirror } = await setup(t);
+  const call = t.mock.method(nodeHttp, 'download', download);
+  const app = service();
+  const queued = await app.enqueueCatalog(request('mp4', true));
+  await app.manager.idle();
+  for (const filename of [index, mirror]) {
+    const data = JSON.parse(await fs.readFile(filename, 'utf8'));
+    const series = data.items[0].series;
+    series.source = 'altadefinizione';
+    series.detailPath = '/azione/123-example-streaming.html';
+    series.detailPaths = { [series.source]: series.detailPath };
+    await fs.writeFile(filename, JSON.stringify(data));
+  }
+  const reloaded = service();
+  const [row] = (await api(reloaded)).data.items;
+  assert.equal(row.status, 'done');
+  assert.equal(row.id, queued.id);
+  assert.equal(row.series.source, 'streamingcommunity');
+  assert.ok(!JSON.stringify(row.series).includes('123-example'));
+  assert.equal((await fs.stat(reloaded.manager.filePath(row.id, 'video.mp4'))).size, mp4().length);
+  assert.equal(call.mock.callCount(), 1);
+  const legacy = request('mp4', true);
+  legacy.series.source = 'altadefinizione';
+  await assert.rejects(reloaded.enqueueCatalog(legacy));
 });

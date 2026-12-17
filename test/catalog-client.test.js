@@ -6,9 +6,9 @@ const { createCatalogClient } = require('../desktop/catalog-client');
 const { defaults } = require('../source-domains');
 
 const euro = 'https://eurostream.beauty';
-const alta = defaults.altadefinizione;
+const community = defaults.streamingcommunity;
 const search = { host: new URL(euro).hostname, locale: 'it', searchTerm: 'Mare aperto' };
-const archive = alta + '/api/v1/web/archive?offset=30&limit=30&count=1';
+const archive = community + '/it/archive';
 
 function client(handler = () => new Response('ok')) {
   const calls = [];
@@ -51,8 +51,9 @@ test('richiede solo i metadati con la sessione temporanea, senza cookie o header
   } }));
   for (const url of [euro + '/', euro + '/film', euro + '/serie/page/2', euro + '/film/azione/page/4',
     euro + '/novita', euro + '/popolare?media_type=series', euro + '/film/mare-aperto',
-    alta + '/', alta + '/cinema', alta + '/serie-tv/123-mare-aperto-streaming.html',
-    archive + '&tipo=Serie+TV&sort=Views&genere=Commedia&q=Citt%C3%A0']) {
+    community + '/', community + '/it', community + '/it/movies', community + '/it/tv-shows',
+    community + '/it/titles/10426-la-gabbia', community + '/it/titles/10426-la-gabbia/season-2', archive,
+    archive + '?lang=it&page=2&sort=views&type=tv&genre%5B%5D=13', archive + '?type=movie&search=Citt%C3%A0']) {
     const result = await read(url, { headers: { Cookie: 'test=1', Authorization: 'test', 'User-Agent': 'test' } });
     assert.deepEqual(result, { status: 200, text: 'Città', headers: { 'content-type': 'text/html' } });
     const { init } = calls.at(-1);
@@ -60,7 +61,7 @@ test('richiede solo i metadati con la sessione temporanea, senza cookie o header
     assert.equal(init.credentials, 'omit');
     assert.equal(init.cache, 'no-store');
     assert.equal(init.redirect, 'manual');
-    assert.deepEqual(init.headers, url.startsWith(archive) ? { Accept: 'application/json' } : undefined);
+    assert.equal(init.headers, undefined);
     assert.equal(init.body, undefined);
   }
 });
@@ -71,12 +72,12 @@ test('accetta solo le origini HTTPS delle due fonti e percorsi pubblici del cata
     euro + ':443/', euro + ':8080/', 'https://127.0.0.1/', 'https://[::1]/', 'https://eurostream.local/',
     'https://eurostream.beauty.example.org/', 'https://example.org/', defaults.unity, defaults.saturn,
     euro + '/accedi', euro + '/film/uno#video', euro + '/film/private.js', euro + '/film?token=abc',
-    euro + '/search-route', euro + '/film/azione/page/0', alta + '/api/admin', alta + '/accedi', null]) {
+    euro + '/search-route', euro + '/film/azione/page/0', community + '/api/admin', community + '/accedi', null]) {
     await assert.rejects(read(url));
   }
-  await assert.rejects(read(euro, { source: 'altadefinizione' }));
+  await assert.rejects(read(euro, { source: 'streamingcommunity' }));
   await assert.rejects(read(euro, { source: 'unity' }));
-  await assert.rejects(read(alta, { source: '__proto__' }));
+  await assert.rejects(read(community, { source: '__proto__' }));
   await assert.rejects(read(euro, { method: 'PUT' }));
   await assert.rejects(read(euro, { body: 'test' }));
   assert.equal(calls.length, 0);
@@ -90,7 +91,7 @@ test('trasmette esclusivamente il modulo di ricerca pubblico per il dominio atti
   assert.deepEqual(calls[0].init.headers, { 'Content-Type': 'application/json' });
   assert.deepEqual(JSON.parse(calls[0].init.body), search);
   assert.equal(calls[0].init.credentials, 'omit');
-  for (const url of [euro, euro + '/search-route?test=1', alta + '/search-route']) {
+  for (const url of [euro, euro + '/search-route?test=1', community + '/search-route']) {
     await assert.rejects(read(url, options));
   }
   for (const changes of [{ host: 'example.org' }, { locale: 'fr' }, { token: 'test' }, { searchTerm: ' ' },
@@ -103,10 +104,15 @@ test('trasmette esclusivamente il modulo di ricerca pubblico per il dominio atti
 
 test('rifiuta parametri dell’archivio sconosciuti, ambigui o fuori limite', async () => {
   const { read, calls } = client();
-  for (const url of [archive.replace('offset=30', 'offset=1'), archive.replace('offset=30', 'offset=45000'),
-    archive.replace('limit=30', 'limit=3000'), archive.replace('&count=1', ''),
-    archive + '&limit=30', archive + '&tipo=Altro', archive + '&q=test%00', archive + '&account=test']) {
-    await assert.rejects(read(url));
+  for (const query of ['page=0', 'page=01', 'page=1501', 'page=2&page=3', 'type=film', 'type=movie&type=tv',
+    'search=', 'search=test%00', 'search=a&search=b', 'search=' + 'x'.repeat(121), 'sort=name', 'lang=ru',
+    'genre%5B%5D=99', 'genre%5B%5D=4&genre%5B%5D=1', 'account=test']) {
+    await assert.rejects(read(archive + '?' + query), undefined, query);
+  }
+  for (const path of ['/it/watch/123', '/it/premium', '/it/titles/12-x?token=abc', '/it/titles/12-x/season-0',
+    '/it/titles/12-x/season-10000', '/it/titles/0-x', '/it/titles/1-x%2Fy', '/it/titles/1-x/../1-y',
+    '/account/%2e%2e/it/archive', '/it/movies?x=1', '/it/archive/extra', '/it/titles/1-x/season-2/episode-3']) {
+    await assert.rejects(read(community + path), undefined, path);
   }
   assert.equal(calls.length, 0);
 });
@@ -117,7 +123,7 @@ test('lascia i redirect al registro e non riprova dopo un rifiuto della fonte', 
     : new Response('Access denied', { status: 403 }));
   assert.deepEqual(await read(euro), { status: 302, text: '', headers: { location: 'https://example.org/' } });
   assert.equal(calls.length, 1);
-  assert.equal((await read(alta)).status, 403);
+  assert.equal((await read(community)).status, 403);
   assert.equal(calls.length, 2);
 });
 
@@ -176,7 +182,7 @@ test('un reset di rete consente un solo nuovo GET entro la scadenza iniziale', a
   assert.equal((await read(defaults.eurostreaming)).text, 'ok');
   assert.equal(calls.length, 2);
   assert.equal(calls[0].init.signal, calls[1].init.signal);
-  await assert.rejects(read(alta), /CONNECTION_RESET/);
+  await assert.rejects(read(community), /CONNECTION_RESET/);
   assert.equal(calls.length, 4);
   await assert.rejects(read(euro + '/search-route', { method: 'POST', body: JSON.stringify(search) }), /CONNECTION_RESET/);
   assert.equal(calls.length, 5);

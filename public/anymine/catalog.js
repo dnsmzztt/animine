@@ -2,23 +2,79 @@
 
 /* global $, api, esc, icon, state, renderWatchlist, renderHistory, favoriteLabel, showView, scrollContainer, liveSearch, toast */
 (() => {
-  const { sources, labels, valid, identity, lookupTitle, sameTitle, merge, combine } = window.anyCatalogItems;
+  const { sources, labels, valid, restoreItem, identity, lookupTitle, sameTitle, merge, combine } = window.anyCatalogItems;
   const catalog = new Map();
+  const showcases = new Map();
+  const community = 'streamingcommunity';
   const storageKey = 'anymine:preview:catalog-favorites:v1';
   const favoriteItems = new WeakMap();
   const description = item => [labels[item.type], item.year, item.runtime].filter(Boolean).join(' · ');
-  const preferred = () => window.anyDomains?.preferredSource() || 'eurostreaming';
-  const providerOrder = (type, list = Object.keys(sources)) => {
-    const first = preferred();
-    return type === 'film' ? ['altadefinizione'] :
-      [...list].sort((a, b) => Number(b === first) - Number(a === first));
-  };
+  let selectionRevision = 0;
+  function providerOrder(type = 'all', list = Object.keys(sources)) {
+    const active = window.anyDomains?.enabledSources?.(type);
+    if (active) return active.filter(id => list.includes(id));
+    // Anche le anteprime prive del pannello Fonti rispettano le capacità del catalogo.
+    const first = window.anyDomains?.preferredSource?.() || 'eurostreaming';
+    return (type === 'film' ? [community] : Object.keys(sources).sort((a, b) =>
+      Number(b === first) - Number(a === first))).filter(id => list.includes(id));
+  }
+
+  function queryType(type, source) {
+    if (type !== 'all') return type;
+    const types = ['film', 'tv'].filter(kind => providerOrder(kind).includes(source));
+    return types.length === 1 ? types[0] : 'all';
+  }
+
+  // Solo le immagini di StreamingCommunity seguono il dominio verificato.
+  // Non riscrivere gli URL nei preferiti, nei progressi o nei backup.
+  let imageOrigin = '';
+  const artwork = /^https:\/\/cdn\.streamingcommunityz?\.[a-z]{2,24}(\/images\/[\w-]{1,128}\.(?:webp|jpe?g|png|avif))$/i;
+  const imageUrl = url => imageOrigin && typeof url === 'string' ? url.replace(artwork, imageOrigin + '$1') : url;
+
+  function missingImage(image, placeholder) {
+    const url = image.getAttribute('src');
+    if (artwork.test(url)) placeholder.dataset.amPoster = url;
+  }
+
+  function updateImages(origin) {
+    const host = typeof origin === 'string' && /^https:\/\/(?:www\.)?(streamingcommunityz?\.[a-z]{2,24})$/.exec(origin)?.[1];
+    if (!host || imageOrigin === 'https://cdn.' + host) return;
+    imageOrigin = 'https://cdn.' + host;
+    // Le schede già montate possono precedere il primo controllo del dominio,
+    // oppure restare a schermo durante un cambio automatico nella ricerca.
+    for (const image of document.querySelectorAll('img[src^="https://cdn.streamingcommunity"]')) {
+      if (image.complete && image.naturalWidth) continue;
+      const url = image.getAttribute('src');
+      const next = imageUrl(url);
+      if (next !== url) {
+        image.hidden = false;
+        image.src = next;
+      }
+    }
+    for (const placeholder of document.querySelectorAll('[data-am-poster]')) {
+      const url = placeholder.dataset.amPoster;
+      const next = imageUrl(url);
+      if (next === url) continue;
+      const image = new Image();
+      image.className = 'poster';
+      image.alt = '';
+      image.referrerPolicy = 'no-referrer';
+      image.loading = 'lazy';
+      image.src = next;
+      placeholder.replaceWith(image);
+    }
+    const art = document.querySelector('#am-detail-hero .series-backdrop');
+    if (art?.dataset.amBackdrop) art.style.backgroundImage = 'url(' + JSON.stringify(imageUrl(art.dataset.amBackdrop)) + ')';
+  }
+
+  // Anche l’avvio di un video può cambiare dominio senza una nuova ricerca.
+  window.anyViewer?.onCatalogOrigin?.(updateImages);
 
   function sourceBadges(item, filter, compact = false) {
     const names = { ...sources, unity: 'AnimeUnity', saturn: 'AnimeSaturn' };
     const ids = [...new Set(item.sources?.length ? item.sources : [item.source])]
       .filter(id => Object.hasOwn(names, id) && (!filter || id === filter));
-    const visible = item.type === 'tv' ? providerOrder('tv', ids) : ids;
+    const visible = Object.hasOwn(labels, item.type) ? providerOrder(item.type, ids) : ids;
     return (compact ? visible.slice(0, 1) : visible).map(id =>
       '<span class="badge ' + id + '">' + names[id] + '</span>').join('');
   }
@@ -31,39 +87,47 @@
 
   let saved = [];
   try {
-    saved = merge(JSON.parse(localStorage.getItem(storageKey) || '[]').filter(valid).map(item =>
-      item.type === 'film' && item.source === 'eurostreaming' ? { ...item, sources: ['altadefinizione'] } : item));
+    saved = merge(JSON.parse(localStorage.getItem(storageKey) || '[]').map(restoreItem).filter(valid).map(item =>
+      item.type === 'film' && item.source === 'eurostreaming' ? { ...item, sources: ['streamingcommunity'] } : item));
   } catch { /* Nessun preferito salvato in questo profilo. */ }
 
-  function entries(type, source) {
-    const order = type === 'tv' ? providerOrder(type) : Object.keys(sources);
-    const groups = (source ? [source] : order).map(id => catalog.get(id) || []);
-    return combine(groups, type);
+  function entries(type = 'all', source) {
+    const order = providerOrder(type, source ? [source] : undefined);
+    const groups = order.map(id => {
+      const kind = queryType(type, id);
+      const rows = (id === community && showcases.get(kind)) || catalog.get(id) || [];
+      return kind === 'all' ? rows : rows.filter(item => item.type === kind);
+    });
+    return combine(groups);
   }
 
   async function browse({ q = '', type = 'all', page = 1, section = 'latest', sources: requested, signal } = {}) {
-    const providers = (requested || providerOrder(type)).filter(source => {
-      if (!Object.hasOwn(sources, source)) return false;
-      if (type === 'film') return source === 'altadefinizione';
+    const providers = providerOrder(type, requested).filter(source => {
       if (q) return true;
-      if (section === 'cinema') return source === 'altadefinizione';
+      if (section === 'cinema') return type !== 'tv' && source === community && providerOrder('film').includes(source);
+      if (section === 'featured') return source === community;
       if (section === 'novita') return source === 'eurostreaming';
       return true;
     });
+    const generation = revision;
+    const selection = selectionRevision;
     const batches = await Promise.all(providers.map(async source => {
       try {
-        const params = new URLSearchParams({ source, q, page, type, section });
+        const kind = !q && section === 'cinema' ? 'film' : queryType(type, source);
+        const params = new URLSearchParams({ source, q, page, type: kind, section });
         const timeout = AbortSignal.timeout(18000);
         const data = await api('/api/preview-browse?' + params, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
         if (data.ok && data.source === source && Array.isArray(data.items)) {
-          const items = data.items.map(item => ({ ...item, source })).filter(item => valid(item) && (type === 'all' || type === item.type));
+          if (source === community && generation === revision && !signal?.aborted) updateImages(data.origin);
+          const items = data.items.map(item => ({ ...item, source })).filter(item => valid(item) && (kind === 'all' || kind === item.type));
           return { source, items, more: !!data.hasMore };
         }
       } catch (error) {
-        if (signal?.aborted) throw error;
+        if (signal?.aborted && selection === selectionRevision) throw error;
       }
       return { source, items: [], failed: true };
     }));
+    if (selection !== selectionRevision) return { items: [], more: [], failed: [] };
     return {
       items: combine(batches.map(batch => batch.items)),
       more: batches.filter(batch => batch.more).map(batch => batch.source),
@@ -85,7 +149,7 @@
 
   function importData(items) {
     if (!Array.isArray(items)) throw new TypeError('Preferiti non validi');
-    const incoming = items.filter(valid).map(item => window.anyProgress.metadata(item));
+    const incoming = items.map(restoreItem).filter(valid).map(item => window.anyProgress.metadata(item));
     const next = merge([...saved, ...incoming]);
     const added = next.filter(item => !isSaved(item)).length;
     localStorage.setItem(storageKey, JSON.stringify(next));
@@ -95,8 +159,17 @@
   }
 
   function search(query, source) {
-    const favorites = source ? saved.filter(item => item.source === source || item.sources?.includes(source)) : saved;
-    return window.anyCatalogItems.search([...entries(undefined, source), ...favorites], query);
+    // Cercare per nome della fonte deve rispettare anche le scelte sui vecchi
+    // preferiti misti. La libreria mantiene tutti i percorsi per i progressi.
+    const favorites = [];
+    for (const item of saved) {
+      const ids = providerOrder(item.type, item.sources || [item.source]).filter(id => !source || id === source);
+      if (!ids.length) continue;
+      const paths = Object.fromEntries(ids.map(id => [id, item.detailPaths?.[id] || (id === item.source ? item.detailPath : null)])
+        .filter(([, path]) => path));
+      favorites.push({ ...item, source: ids[0], sources: ids, detailPaths: paths, detailPath: paths[ids[0]] });
+    }
+    return window.anyCatalogItems.search([...entries('all', source), ...favorites], query);
   }
 
   // Solo metadati e locandine. Nessuna pagina dei fornitori viene aperta nel renderer.
@@ -113,8 +186,12 @@
       image.alt = '';
       image.loading = 'lazy';
       image.onload = () => art.classList.add('has-image');
-      image.onerror = () => { if (urls.length) image.src = urls.shift(); else image.remove(); };
-      image.src = urls.shift();
+      image.onerror = () => {
+        if (urls.length) image.src = imageUrl(urls.shift());
+        else if (artwork.test(image.src)) image.hidden = true;
+        else image.remove();
+      };
+      image.src = imageUrl(urls.shift());
       art.append(image);
     }
     return art;
@@ -260,16 +337,21 @@
     if (rating) facts.push(`<span class="score-fact">${icon('star-filled')}${esc(String(rating).replace('.', ','))}</span>`);
     const heading = root.querySelector('.series-heading');
     const art = root.querySelector('.series-backdrop');
-    if (banner) art.style.backgroundImage = 'url(' + JSON.stringify(banner) + ')';
+    if (artwork.test(banner)) art.dataset.amBackdrop = banner;
+    else delete art.dataset.amBackdrop;
+    if (banner) art.style.backgroundImage = 'url(' + JSON.stringify(imageUrl(banner)) + ')';
     heading.innerHTML = `
-      ${poster ? `<img class="series-cover" referrerpolicy="no-referrer" src="${esc(poster)}" alt="">` : ''}
+      ${poster ? `<img class="series-cover" referrerpolicy="no-referrer" src="${esc(imageUrl(poster))}" alt="">` : ''}
       <div class="series-heading-text">
         <span class="series-source">${sourceBadges(item, detail.sourceFilter)}</span>
         <h1 id="am-card-name">${esc(lookupTitle(item))}</h1>
         <p class="series-facts">${facts.join(' · ')}</p>
       </div>`;
     const image = heading.querySelector('img');
-    if (image) image.onerror = () => image.remove();
+    if (image) image.onerror = () => {
+      if (artwork.test(image.src)) image.hidden = true;
+      else image.remove();
+    };
     const plot = [meta.description, meta.plot, item.description]
       .map(value => typeof value === 'string' ? value.trim() : '')
       .find(value => value && !/^[\p{L}\s]+:\s*$/u.test(value)) || '';
@@ -321,7 +403,7 @@
     const child = trigger.closest('.am-poster-item') || trigger;
     const previous = state.view === 'catalog' ? detail : null;
     const from = {
-      view: state.view, trigger, previous, key: trigger.dataset.amKey,
+      view: state.view, trigger, previous, selectionRevision, key: trigger.dataset.amKey,
       index: container ? [...container.children].indexOf(child) : -1,
       list, left: list?.scrollLeft || 0, top: scrollContainer().scrollTop,
     };
@@ -342,6 +424,7 @@
   function render(page) {
     if (!view) setupPage();
     dispose();
+    if (page.sourceFilter && !providerOrder(page.item.type).includes(page.sourceFilter)) page.sourceFilter = '';
     detail = page;
     const { item, requested } = page;
     const root = document.createElement('div');
@@ -379,8 +462,13 @@
     backButton.focus({ preventScroll: true });
     window.anyOnline.prepare(root, item, requested, metadata => {
       if (!root.isConnected || !metadata) return;
-      // Salva nei progressi anche i dati della scheda, senza cambiare la chiave
-      // (titolo e anno) con cui è stata aperta o conservare percorsi del player.
+      // L'archivio può omettere l'anno di una serie. La scheda verificata
+      // permette di ritrovare i preferiti e i progressi migrati senza percorso.
+      // Non rinominare una voce già salvata con la chiave priva di anno.
+      if (!item.year && metadata.year && !isSaved(item) && !window.anyProgress.latest(item)) {
+        item.year = metadata.year;
+        update();
+      }
       for (const key of ['description', 'runtime', 'rating', 'poster', 'backdrop', 'genres',
         'originalTitle', 'country', 'directors', 'creators', 'cast']) {
         if (metadata[key]) item[key] = metadata[key];
@@ -419,7 +507,7 @@
       const search = $('#search-dialog');
       const input = $('#gq');
       const box = $('#gq-results');
-      const refresh = input.value !== from.query || !box.contains(from.trigger) || box.querySelector('[data-am-pending]');
+      const refresh = from.selectionRevision !== selectionRevision || input.value !== from.query || !box.contains(from.trigger) || box.querySelector('[data-am-pending]');
       input.value = from.query;
       search.showModal();
       if (refresh) {
@@ -433,23 +521,58 @@
     return true;
   }
 
-  let revision = 0, retryTimer;
+  let revision = 0, retryTimer, loading;
+  const changed = () => document.dispatchEvent(new CustomEvent('anymine:catalog'));
+
+  async function loadShowcases(id) {
+    // Le classifiche di film e serie vengono dalle rispettive pagine. La
+    // classifica mista resta nella Home e serve da riserva in caso di errore.
+    const activeTypes = ['film', 'tv'].filter(type => providerOrder(type).includes(community));
+    await Promise.all(activeTypes.map(async type => {
+      const read = section => browse({ type, section, sources: [community], signal: loading?.signal });
+      const [featured, views] = await Promise.all([read('featured'), read('views')]).catch(error => {
+        if (id !== revision) return [];
+        throw error;
+      });
+      if (id !== revision) return;
+      const label = type === 'film' ? 'Film più popolari' : 'Serie più popolari';
+      const popular = views.items.map(item => ({ ...item, sections: [label] }));
+      if (featured.items.length) showcases.set(type, [...featured.items, ...popular]);
+      if (popular.length) catalog.set(community, [...catalog.get(community), ...popular]);
+      if (featured.items.length || popular.length) changed();
+    }));
+  }
+
   async function refresh(allowRetry = true) {
     clearTimeout(retryTimer);
     const id = ++revision;
-    const results = await Promise.all(Object.keys(sources).map(async source => {
+    loading?.abort();
+    loading = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const active = providerOrder();
+    for (const source of catalog.keys()) if (!active.includes(source)) catalog.delete(source);
+    for (const type of showcases.keys()) if (!providerOrder(type).includes(community)) showcases.delete(type);
+    const results = await Promise.all(active.map(async source => {
+      let items = [];
       try {
-        const data = await api('/api/preview-catalog?source=' + source, { signal: AbortSignal.timeout(16000) });
+        const timeout = AbortSignal.timeout(16000);
+        const signal = loading ? AbortSignal.any([loading.signal, timeout]) : timeout;
+        const data = await api('/api/preview-catalog?source=' + source, { signal });
         if (data.ok && data.source === source && Array.isArray(data.items)) {
-          return [source, data.items.map(item => ({ ...item, source,
-            ...(source === 'eurostreaming' ? { sections: ['Novità serie TV'] } : {}) })).filter(valid)];
+          if (source === community && id === revision) updateImages(data.origin);
+          items = data.items.map(item => ({ ...item, source,
+            ...(source === 'eurostreaming' ? { sections: ['Novità serie TV'] } : {}) })).filter(valid);
         }
       } catch { /* Resta disponibile la libreria locale. */ }
-      return [source, []];
+      if (id === revision) {
+        if (source === community) showcases.clear();
+        // La lentezza di una fonte non ritarda l'altra.
+        catalog.set(source, items);
+        if (items.length || catalog.size === active.length) changed();
+        if (source === community && items.length) await loadShowcases(id);
+      }
+      return [source, items];
     }));
     if (id !== revision) return;
-    for (const [source, items] of results) catalog.set(source, items);
-    document.dispatchEvent(new CustomEvent('anymine:catalog'));
     // Un solo nuovo tentativo dopo la scadenza dello stato di errore di rete.
     // Nessuna ripetizione per rifiuti HTTP o per pagine non riconosciute.
     if (allowRetry && results.some(([, items]) => !items.length)) {
@@ -458,21 +581,18 @@
       const interrupted = results.some(([source, items]) => !items.length &&
         state?.[source]?.pool?.some(row => ['Connessione non riuscita', 'Tempo di attesa scaduto',
           'Dominio non raggiungibile'].includes(row.reason)));
-      if (interrupted) retryTimer = setTimeout(() => refresh(false), 65000);
+      if (interrupted) retryTimer = setTimeout(() => refresh(false), 12000);
     }
-    // Arricchisci la vetrina con le liste dell'archivio anche quando i film
-    // in prima pagina sono pochi. Il caricamento iniziale resta indipendente.
-    const alta = 'altadefinizione';
-    const extra = await Promise.all([['film', 'cinema', 'Al cinema'], ['film', 'views', 'Film più popolari'],
-      ['tv', 'views', 'Serie più popolari']].map(async ([type, section, label]) => {
-      const { items } = await browse({ type, section, sources: [alta] });
-      return items.map(item => ({ ...item, sections: [label] }));
-    }));
-    if (id !== revision || !extra.some(items => items.length)) return;
-    catalog.set(alta, [...catalog.get(alta), ...extra.flat()]);
-    document.dispatchEvent(new CustomEvent('anymine:catalog'));
   }
 
-  window.anyCatalog = { sourceBadges, overlay, providerOrder, refresh, entries, browse, search, card, shelf, favorites, exportData, importData, isSaved, toggle, open,
-    back, currentType: () => detail?.item.type, returning: () => returning, loaded: () => catalog.size > 0 };
+  document.addEventListener?.('anymine:playback-preference', event => {
+    selectionRevision++;
+    refresh();
+    if (state.view === 'catalog' && detail && (!event.detail?.type || detail.item.type === event.detail.type)) render(detail);
+    if (state.view === 'watchlist') renderWatchlist();
+    if (state.view === 'history') renderHistory();
+  });
+
+  window.anyCatalog = { imageUrl, missingImage, sourceBadges, overlay, providerOrder, refresh, entries, browse, search, card, shelf, favorites, exportData, importData, isSaved, toggle, open,
+    back, currentType: () => detail?.item.type, returning: () => returning, loaded: (type, source) => providerOrder(type, source ? [source] : undefined).some(id => catalog.has(id)) };
 })();

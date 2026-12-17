@@ -3,18 +3,44 @@
 /* global esc, icon, state, setSource, loadHome */
 (() => {
   const providers = {
-    unity: { name: 'AnimeUnity', category: 'Anime', symbol: 'stack-2' },
-    saturn: { name: 'AnimeSaturn', category: 'Anime', symbol: 'planet' },
-    eurostreaming: { name: 'Eurostreaming', category: 'Serie TV', symbol: 'list' },
-    altadefinizione: { name: 'AltaDefinizione', category: 'Film e serie TV', symbol: 'movie' },
+    unity: { name: 'AnimeUnity', category: 'Anime' },
+    saturn: { name: 'AnimeSaturn', category: 'Anime' },
+    eurostreaming: { name: 'Eurostreaming', category: 'Serie TV' },
+    streamingcommunity: { name: 'StreamingCommunity', category: 'Film e serie TV' },
   };
-  const playbackSources = ['eurostreaming', 'altadefinizione'];
-  const playbackKey = 'anymine:preview:playback-source:v1';
-  let playbackSource = playbackSources[0];
+  const sourceTypes = { tv: ['eurostreaming', 'streamingcommunity'], film: ['streamingcommunity'] };
+  const playbackKey = 'anymine:preview:playback-sources:v2';
+  const selection = { tv: ['eurostreaming'], film: ['streamingcommunity'] };
   try {
-    const saved = localStorage.getItem(playbackKey);
-    if (playbackSources.includes(saved)) playbackSource = saved;
-  } catch { /* La preferenza resta disponibile per questa sessione. */ }
+    const stored = localStorage.getItem(playbackKey);
+    if (stored != null) {
+      const saved = JSON.parse(stored);
+      for (const [type, supported] of Object.entries(sourceTypes)) {
+        const ids = saved?.[type];
+        if (Array.isArray(ids) && ids.every(id => supported.includes(id))) selection[type] = [...new Set(ids)];
+      }
+    } else {
+      const previousKey = 'anymine:preview:playback-source:v1';
+      const previous = localStorage.getItem(previousKey);
+      if (previous === 'streamingcommunity' || previous === 'altadefinizione') selection.tv = ['streamingcommunity'];
+      if (previous === 'altadefinizione') localStorage.setItem(previousKey, selection.tv[0]);
+    }
+  } catch { /* Scelte predefinite se il profilo non è leggibile. */ }
+
+  function enabledSources(type = 'all') {
+    if (type === 'all') return [...new Set([...selection.tv, ...selection.film])];
+    return Object.hasOwn(selection, type) ? [...selection[type]] : [];
+  }
+
+  function sectionSwitch(id, type, title, symbol) {
+    return `
+      <label data-playback="${type}">
+        ${icon(symbol)}${title}
+        <input type="checkbox" role="switch" data-type="${type}" value="${id}"
+          aria-label="${providers[id].name} per ${title}" ${selection[type].includes(id) ? 'checked' : ''}>
+      </label>`;
+  }
+
   const modal = document.createElement('dialog');
   modal.id = 'any-domains';
   modal.setAttribute('aria-labelledby', 'any-domains-title');
@@ -27,25 +53,11 @@
       <button type="button" data-action="refresh">${icon('refresh')} Aggiorna elenco</button>
       <button type="button" data-action="close" aria-label="Chiudi fonti">${icon('x')}</button>
     </header>
-    <section class="ad-playback">
-      <div>
-        <h3 id="any-playback-label">Fonte preferita per le serie TV</h3>
-        <p id="any-playback-hint">Se la serie non parte, AnyMine prova l’altra fonte quando disponibile. Per i film si usa AltaDefinizione.</p>
-        <p id="any-playback-warning" role="status" hidden>La scelta resterà valida solo fino alla chiusura dell’app.</p>
-      </div>
-      <div id="any-playback-source" role="radiogroup" aria-labelledby="any-playback-label" aria-describedby="any-playback-hint">
-        ${playbackSources.map(id => `
-          <label data-playback="${id}">
-            <input type="radio" name="any-playback-source" value="${id}" ${id === playbackSource ? 'checked' : ''}>
-            <span>${icon('check')}${providers[id].name}</span>
-          </label>`).join('')}
-      </div>
-    </section>
     <div class="ad-layout">
       <nav aria-label="Scegli una fonte">
         ${Object.entries(providers).map(([id, provider]) => `
           <button type="button" data-provider="${id}" aria-controls="any-domains-detail">
-            ${icon(provider.symbol)}
+            <img class="ad-logo" alt="" width="28" height="28" src="/anymine/providers/${id}.png">
             <span><strong>${provider.name}</strong><small></small></span>
           </button>`).join('')}
       </nav>
@@ -54,6 +66,17 @@
           <h3 id="any-provider-title"></h3>
           <button type="button" data-action="select"></button>
         </div>
+        <section class="ad-playback" aria-labelledby="any-playback-label" hidden>
+          <h4 id="any-playback-label">Usa per</h4>
+          <div id="any-playback-source"></div>
+          <div class="ad-priority" hidden>
+            <p></p>
+            <button type="button" data-action="swap" aria-label="Inverti l’ordine delle fonti TV">
+              ${icon('arrows-exchange')} Inverti
+            </button>
+          </div>
+          <p id="any-playback-warning" role="status" hidden>La scelta resterà valida solo fino alla chiusura dell’app.</p>
+        </section>
         <div class="ad-heading">
           <h4>Indirizzi</h4>
           <button type="button" data-action="check">${icon('refresh')} Verifica</button>
@@ -95,14 +118,16 @@
 
   function addressRow(entry, current, index) {
     const active = entry.origin === current;
-    const status = entry.ok === true ? 'Raggiungibile'
+    const redirect = entry.ok && entry.redirectTo;
+    const status = redirect ? 'Reindirizza a ' + esc(redirect.replace(/^https:\/\//, ''))
+      : entry.ok === true ? 'Raggiungibile'
       : entry.ok === false ? esc(entry.reason || 'Non raggiungibile') : 'Da verificare';
     const when = entry.checkedAt ? ' · ' + date.format(entry.checkedAt) : '';
     const origin = esc(entry.origin);
     const host = esc(entry.origin.replace(/^https:\/\//, ''));
     const remove = entry.manual ? `<button type="button" data-action="remove" title="Rimuovi indirizzo"
       aria-label="Rimuovi ${origin}">${icon('trash')}</button>` : '';
-    const activate = active ? '' : `<button type="button" data-action="activate"
+    const activate = active || redirect === current ? '' : `<button type="button" data-action="activate"
       aria-label="Verifica e usa ${origin}">Usa</button>`;
     return `<div class="ad-address" data-index="${index}">
       <div class="ad-address-info">
@@ -116,17 +141,38 @@
     </div>`;
   }
 
+  function renderSelection() {
+    for (const button of modal.querySelectorAll('[data-provider]')) {
+      const id = button.dataset.provider;
+      const tv = selection.tv.includes(id);
+      const film = selection.film.includes(id);
+      const summary = film && tv ? 'Film e serie TV' : film ? 'Film' : tv ? 'Serie TV' : 'Disattivata';
+      button.setAttribute('aria-pressed', id === selected);
+      button.querySelector('small').textContent = providers[id].category === 'Anime'
+        ? (id === state.source ? 'Anime · In uso' : 'Anime') : summary;
+    }
+    const panel = find('.ad-playback');
+    panel.hidden = providers[selected].category === 'Anime';
+    const group = find('#any-playback-source');
+    if (group.dataset.providerId !== selected) {
+      group.dataset.providerId = selected;
+      group.innerHTML = (sourceTypes.tv.includes(selected) ? sectionSwitch(selected, 'tv', 'Serie TV', 'list') : '') +
+        (sourceTypes.film.includes(selected) ? sectionSwitch(selected, 'film', 'Film', 'movie') : '');
+    }
+    find('.ad-priority').hidden = selection.tv.length < 2;
+    if (selection.tv.length === 2) {
+      const [first, next] = selection.tv.map(id => providers[id].name);
+      find('.ad-priority p').textContent = 'Per le serie TV, prima ' + first + ', poi ' + next + '.';
+    }
+  }
+
   function render() {
     const provider = providers[selected];
     const anime = provider.category === 'Anime';
     const pool = entries[selected]?.pool || [];
     const current = entries[selected]?.origin;
     const active = selected === state.source;
-    for (const button of modal.querySelectorAll('[data-provider]')) {
-      const id = button.dataset.provider;
-      button.setAttribute('aria-pressed', id === selected);
-      button.querySelector('small').textContent = id === state.source ? 'Anime · In uso' : providers[id].category;
-    }
+    renderSelection();
     find('#any-provider-title').textContent = provider.name;
     action('select').hidden = !anime;
     action('select').innerHTML = active ? icon('check') + ' In uso' : 'Usa per gli anime';
@@ -223,16 +269,23 @@
     }
   }
 
-  find('#any-playback-source').onchange = event => {
-    const radio = event.target;
-    if (!radio.checked || !playbackSources.includes(radio.value)) return;
-    playbackSource = radio.value;
-    document.dispatchEvent(new CustomEvent('anymine:playback-preference'));
+  function saveSelection(type) {
+    renderSelection();
     const warning = find('#any-playback-warning');
     try {
-      localStorage.setItem(playbackKey, playbackSource);
+      localStorage.setItem(playbackKey, JSON.stringify(selection));
       warning.hidden = true;
     } catch { warning.hidden = false; }
+    document.dispatchEvent(new CustomEvent('anymine:playback-preference', { detail: { type } }));
+  }
+
+  find('#any-playback-source').onchange = event => {
+    const { dataset: { type }, value, checked } = event.target;
+    if (value !== selected || !Object.hasOwn(sourceTypes, type) || !sourceTypes[type].includes(value)) return;
+    if (selection[type].includes(value) === checked) return;
+    if (checked) selection[type].push(value);
+    else selection[type] = selection[type].filter(id => id !== value);
+    saveSelection(type);
   };
   input.oninput = () => drafts.set(selected, input.value);
   find('#any-domain-form').onsubmit = event => {
@@ -263,6 +316,10 @@
     const candidate = entry?.origin;
     switch (button.dataset.action) {
       case 'close': return modal.close();
+      case 'swap':
+        if (selection.tv.length < 2) return;
+        selection.tv.reverse();
+        return saveSelection('tv');
       case 'select':
         modal.close();
         return setSource(selected);
@@ -291,11 +348,12 @@
     }
   });
   window.anyDomains = {
-    preferredSource: () => playbackSource,
+    enabledSources,
+    preferredSource: (type = 'tv') => enabledSources(type)[0] || null,
     open(preferredSource) {
-      const preferred = preferredSource === 'catalog'
-        ? (['altadefinizione', 'eurostreaming'].includes(selected) ? selected : playbackSource)
-        : preferredSource;
+      const preferred = Object.hasOwn(sourceTypes, preferredSource)
+        ? selection[preferredSource][0] || sourceTypes[preferredSource][0]
+        : preferredSource === 'catalog' ? enabledSources()[0] || 'eurostreaming' : preferredSource;
       choose(Object.hasOwn(providers, preferred) ? preferred : state.source);
       if (!modal.open) modal.showModal();
       find('[data-provider="' + selected + '"]').focus({ preventScroll: true });

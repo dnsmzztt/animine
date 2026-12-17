@@ -51,7 +51,7 @@
       };
       image.className = 'as-image';
       layer.append(image);
-      image.src = url;
+      image.src = window.anyCatalog.imageUrl(url);
     };
     next();
   }

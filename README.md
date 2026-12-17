@@ -3,12 +3,20 @@
 AnyMine riunisce anime, film e serie TV su macOS e Windows. La Home combina le uscite e la classifica del giorno. Ogni sezione ha la propria riga **Continua a guardare**. La ricerca riunisce le fonti e conserva i risultati disponibili anche se una fonte è temporaneamente offline.
 
 - **Anime** usa AnimeUnity e AnimeSaturn. Puoi scaricare episodi e guardarli offline.
-- **Film** usa AltaDefinizione. **Serie TV** combina Eurostreaming e AltaDefinizione. In **Fonti** puoi scegliere la fonte preferita e modificare gli indirizzi. L’app controlla le fonti all’avvio e ogni quattro ore.
+- **Film** usa StreamingCommunity. **Serie TV** usa inizialmente Eurostreaming, oppure la fonte TV che avevi già scelto. In **Fonti** apri ciascun servizio e usa gli interruttori **Serie TV** e **Film** per decidere dove usarlo. Eurostreaming supporta soltanto le serie.
 - **Apri file** associa un video del dispositivo al film o alla puntata selezionata. Il progresso resta salvato. Al riavvio devi selezionare di nuovo il file.
+
+### Domini di StreamingCommunity
+
+In **Fonti → StreamingCommunity** trovi l’indirizzo in uso e quelli di riserva. Puoi aggiungere un dominio manualmente. All’avvio AnyMine prova l’ultimo indirizzo funzionante oppure il primo della lista. Se un dominio reindirizza a un altro, l’app controlla il catalogo di destinazione prima di salvarlo. Durante l’uso, se l’indirizzo smette di rispondere, AnyMine prova un altro dominio verificato. Il passaggio conserva il titolo e la puntata selezionati. Se nessun dominio risponde, puoi riprovare da **Fonti**.
 
 ### Schede e riproduzione
 
-In **Serie TV**, scegli **Eurostreaming** nel menu **Tutte le fonti** per limitare la ricerca delle serie, la scheda e la riproduzione a quel catalogo. Con **Tutte le fonti** l’app prova la fonte preferita e può passare all’altra in caso di errore. **Cambia fonte** mantiene la scelta anche per le puntate successive.
+Le scelte in **Fonti** valgono per la Home, la ricerca, le schede, le notifiche dei nuovi episodi e la riproduzione. Per avere solo Eurostreaming per le serie e solo StreamingCommunity per i film, attiva **Serie TV** in Eurostreaming e lascia attivo solo **Film** in StreamingCommunity. Se disattivi tutte le fonti di una sezione, i preferiti, la cronologia e i file locali restano disponibili.
+
+Se attivi entrambe le fonti TV, puoi scegliere quale provare per prima con **Inverti**. Con **Tutte le fonti**, AnyMine può passare alla seconda se la prima non risponde. Il filtro del catalogo permette di limitare temporaneamente la scelta a una sola fonte. L’app continua a verificare gli indirizzi in **Fonti** all’avvio e ogni quattro ore.
+
+I titoli della fonte precedente restano in libreria, con preferiti e progressi. Alla prima apertura AnyMine cerca una corrispondenza per titolo, tipo e anno nel nuovo catalogo. I file già scaricati restano disponibili offline.
 
 La ricerca e le righe della Home aprono una pagina completa per ogni film e serie. **Indietro** ripristina i risultati. Per una serie puoi scegliere stagione e puntata o riprendere da dove eri rimasto.
 
@@ -103,7 +111,7 @@ Allega i tre archivi alla stessa release di `dnsmzztt/anymine` e pubblicala come
 
 ## Android e Google TV
 
-La versione disponibile per Android e Google TV è [AnyMine 0.7.1](https://github.com/dnsmzztt/anymine/releases/tag/v0.7.1). La release 1.0.0 riguarda macOS e Windows. Finché manca l’APK della versione più recente, l’app Android può segnalare che l’aggiornamento non è ancora disponibile.
+La versione disponibile per Android e Google TV è [AnyMine 0.7.1](https://github.com/dnsmzztt/anymine/releases/tag/v0.7.1). La release 1.1.0 riguarda macOS e Windows. Finché manca l’APK della versione più recente, l’app Android può segnalare che l’aggiornamento non è ancora disponibile.
 
 I sorgenti Android usano il nuovo identificativo `it.anymine.app`. Un APK con questo identificativo si installerà come app separata anche con la stessa firma. Tieni installata la 0.7.1 per conservare i suoi dati e i video offline. Android impedisce alla nuova app di leggere il profilo privato della precedente.
 

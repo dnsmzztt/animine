@@ -49,7 +49,8 @@ async function openLibrary() {
   });
   const { createCatalogClient } = require('./catalog-client');
   const catalogClient = createCatalogClient(require('electron').session);
-  require('../sources').configureCatalog(catalogClient);
+  const sources = require('../sources');
+  sources.configureCatalog(catalogClient);
   server = require('../server');
   await new Promise((resolve, reject) => {
     server.once('error', reject);
@@ -78,7 +79,11 @@ async function openLibrary() {
       preload: path.join(__dirname, 'preload.js') },
   });
   if (updatesEnabled) require('./updater').attachUpdater({ app, ipcMain, win: mainWindow, origin });
-  require('./online-player').attachOnline(mainWindow, origin, require('../sources'), catalogClient, server.downloads);
+  require('./online-player').attachOnline(mainWindow, origin, sources, catalogClient, server.downloads);
+  const unsubscribe = sources.domains.onCatalogOrigin(address => {
+    if (!mainWindow.isDestroyed()) mainWindow.webContents.send('viewer:catalog-origin', address);
+  });
+  mainWindow.once('closed', unsubscribe);
   if (windows11) syncWindowCorners(mainWindow);
   mainWindow.once('ready-to-show', () => mainWindow.show());
   if (windows) mainWindow.removeMenu();

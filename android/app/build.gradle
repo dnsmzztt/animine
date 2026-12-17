@@ -92,7 +92,7 @@ android {
 def nodeProject = tasks.register('copyNodeProject', Sync) {
     from('../..') {
         include 'server.js', 'sources.js', 'store.js', 'source-domains.js', 'package.json'
-        include 'source-pools.json', 'catalog-parser.js', 'downloads/**', 'public/**'
+        include 'source-pools.json', 'catalog-parser.js', 'streaming-community.js', 'downloads/**', 'public/**'
         exclude 'public/anymine/**'
     }
     from('../node') {

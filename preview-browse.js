@@ -1,20 +1,24 @@
 'use strict';
 
-const { providerOrigin } = require('./source-domains');
-const { plainText, posterURL, wordPressEuro, validSlug } = require('./catalog-parser');
+const { providerOrigin, canFailover } = require('./source-domains');
+const { plainText, wordPressEuro, validSlug } = require('./catalog-parser');
 
-const genres = {
-  azione: 'Azione', commedia: 'Commedia', drammatico: 'Drammatico',
-  fantascienza: 'Fantascienza', horror: 'Horror', thriller: 'Thriller',
-};
-const sections = ['latest', 'views', 'cinema', 'novita', ...Object.keys(genres)];
+const { readPage, fromTitle } = require('./streaming-community');
+
+// L'archivio ha generi distinti per i film e le serie d'azione e di fantascienza.
+const genres = { azione: 4, commedia: 12, drammatico: 1, fantascienza: 10, horror: 7, thriller: 5 };
+const tvGenres = { ...genres, azione: 13, fantascienza: 3 };
+const communityPageSize = 60;
+const sections = ['latest', 'featured', 'views', 'cinema', 'novita', ...Object.keys(genres)];
 const size = 30;
 const maxPage = 1500;
 const maxBytes = 2 * 1024 * 1024;
 const empty = { items: [], hasMore: false, total: 0 };
 
+class InvalidCatalog extends Error {}
+
 function parameters({ source, q = '', type = 'all', section = 'latest', page = 1 } = {}) {
-  if (!['altadefinizione', 'eurostreaming'].includes(source) || !['all', 'film', 'tv'].includes(type) ||
+  if (!['streamingcommunity', 'eurostreaming'].includes(source) || !['all', 'film', 'tv'].includes(type) ||
       !sections.includes(section) || typeof q !== 'string' || q.length > 120 || /[\x00-\x1f\x7f-\x9f]/.test(q) ||
       !['number', 'string'].includes(typeof page) || !/^[1-9]\d{0,3}$/.test(page) || Number(page) > maxPage) {
     throw Object.assign(new TypeError('Parametri del catalogo non validi.'), { statusCode: 400 });
@@ -32,32 +36,19 @@ function tmdbImage(file, width) {
   }
 }
 
-function detailPath(row, type, euro) {
-  if (!validSlug(row.slug)) return;
-  if (euro) return (type === 'tv' ? '/serie/' : '/film/') + row.slug;
-  const id = row.legacyId ?? row.id;
-  if (!['number', 'string'].includes(typeof id) || !/^[1-9]\d{0,11}$/.test(id)) return;
-  const genre = Array.isArray(row.genres) ? text(row.genres[0], 50) : '';
-  const category = type === 'tv' ? 'serie-tv' : genre.toLowerCase().normalize('NFD')
-    .replace(/\p{M}/gu, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-  if (category) return '/' + category + '/' + id + '-' + row.slug + '-streaming.html';
-}
-
-// Le risposte JSON vengono ridotte agli stessi metadati delle schede HTML.
-function fromJSON(row, origin, euro) {
+// La vecchia edizione di Eurostreaming espone la ricerca come JSON.
+function fromEuroJSON(row) {
   if (!row || typeof row !== 'object') return;
-  const kind = euro ? row.type : row.kind;
-  const type = kind === 'movie' ? 'film' : kind === (euro ? 'serie' : 'series') ? 'tv' : null;
+  const type = row.type === 'movie' ? 'film' : row.type === 'serie' ? 'tv' : null;
   const title = text(row.title, 160);
   if (!type || !title) return;
   const item = { type, title };
-  const detail = detailPath(row, type, euro);
-  if (detail) item.detailPath = detail;
-  const year = euro ? text(row.release_date, 10).slice(0, 4) : row.year;
-  if (['string', 'number'].includes(typeof year) && /^(?:18[89]\d|19\d\d|20\d\d)$/.test(year)) item.year = Number(year);
-  const rating = Number(euro ? row.vote_average : row.rating);
+  if (validSlug(row.slug)) item.detailPath = (type === 'tv' ? '/serie/' : '/film/') + row.slug;
+  const year = text(row.release_date, 10).slice(0, 4);
+  if (/^(?:18[89]\d|19\d\d|20\d\d)$/.test(year)) item.year = Number(year);
+  const rating = Number(row.vote_average);
   if (rating > 0 && rating <= 10) item.rating = rating;
-  const description = text(euro ? row.overview : row.plot, 600);
+  const description = text(row.overview, 600);
   if (description) item.description = description;
   if (Number.isSafeInteger(row.durationMin) && row.durationMin > 0 && row.durationMin < 1000) {
     item.runtime = row.durationMin + ' min';
@@ -66,17 +57,12 @@ function fromJSON(row, origin, euro) {
     const genre = row.genres.slice(0, 5).map(g => text(g, 40)).filter(Boolean).join(' / ');
     if (genre) item.genre = genre;
   }
-  let poster, backdrop;
-  if (euro) {
-    poster = tmdbImage(row.poster_path, 500);
-    try {
-      const paths = JSON.parse(row.backdrop_paths);
-      if (Array.isArray(paths)) backdrop = tmdbImage(paths[0], 780);
-    } catch { /* Lo sfondo è facoltativo. */ }
-  } else {
-    if (typeof row.posterUrl === 'string') poster = posterURL(row.posterUrl, origin);
-    if (typeof row.backdropUrl === 'string') backdrop = posterURL(row.backdropUrl, origin);
-  }
+  const poster = tmdbImage(row.poster_path, 500);
+  let backdrop;
+  try {
+    const paths = JSON.parse(row.backdrop_paths);
+    if (Array.isArray(paths)) backdrop = tmdbImage(paths[0], 780);
+  } catch { /* Lo sfondo è facoltativo. */ }
   if (poster) item.poster = poster;
   if (backdrop) item.backdrop = backdrop;
   return item;
@@ -113,7 +99,8 @@ function createBrowse({ read, domains, parse }) {
     if (found && found.expires > Date.now()) return found.task;
     if (active >= 12) throw new Error('busy');
     if (cache.size >= 48) cache.delete(cache.keys().next().value);
-    const opts = { source, timeout: 8500, maxBytes, maxRedirects: 0 };
+    const timeout = source === 'streamingcommunity' ? 5000 : 8500;
+    const opts = { source, timeout, maxBytes, maxRedirects: 0 };
     if (body) Object.assign(opts, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
     active++;
     const entry = { expires: Date.now() + 180000 };
@@ -121,8 +108,12 @@ function createBrowse({ read, domains, parse }) {
       // Alcune liste terminate rimandano alla home anziché restituire una pagina vuota.
       if (allowEnd && [301, 302, 307, 308].includes(response.status) &&
           ['/', origin + '/'].includes(response.headers?.location)) return empty;
-      if (response.status !== 200 || typeof response.text !== 'string' ||
-          Buffer.byteLength(response.text) > maxBytes) throw new Error('unavailable');
+      if (response.status !== 200) {
+        throw Object.assign(new Error('unavailable'), { status: response.status, location: response.headers?.location });
+      }
+      if (typeof response.text !== 'string' || Buffer.byteLength(response.text) > maxBytes) {
+        throw new InvalidCatalog();
+      }
       return decode(response.text);
     }).catch(error => {
       if (cache.get(key) === entry) cache.delete(key);
@@ -132,29 +123,91 @@ function createBrowse({ read, domains, parse }) {
     return entry.task;
   }
 
-  async function alta({ source, origin, q, type, section, page }) {
+  async function community({ source, origin, q, type, section, page }) {
     if (section === 'novita') return empty;
-    if (section === 'cinema') {
-      if (type === 'tv' || page !== 1) return empty;
-      const items = await load(source, origin, '/cinema', html => parse(source, html, origin));
-      if (!items.length) throw new Error('catalog');
-      return { items: filter(items, 'film'), hasMore: false };
+    if (section === 'featured' || section === 'cinema') {
+      if (page !== 1 || (section === 'cinema' ? type === 'tv' : type === 'all')) return empty;
+      const tv = type === 'tv';
+      // La pagina Film alimenta sia la vetrina completa sia il filtro dei titoli recenti.
+      // Le due letture condividono la stessa risposta anche quando partono insieme.
+      const shelf = await load(source, origin, tv ? '/it/tv-shows' : '/it/movies', html => {
+        const data = readPage(html);
+        const sliders = data?.props?.sliders;
+        if (data?.component !== (tv ? 'Home/Shows' : 'Home/Movies') || !Array.isArray(sliders)) {
+          throw new InvalidCatalog();
+        }
+        const featured = filter(parse(source, html, origin), tv ? 'tv' : 'film');
+        // Una vetrina valida può non avere ancora titoli pubblicati.
+        if (!featured.length && !sliders.every(row => Array.isArray(row?.titles) && !row.titles.length)) {
+          throw new InvalidCatalog();
+        }
+        const rows = sliders.find(row => row?.name === 'latest')?.titles;
+        const cinema = !tv && Array.isArray(rows) && rows.length <= communityPageSize
+          ? rows.map(row => fromTitle(row, origin)).filter(item => item?.type === 'film') : null;
+        return { featured, cinema };
+      });
+      const items = shelf[section];
+      if (!items) throw new InvalidCatalog();
+      return { items, hasMore: false };
     }
-    const offset = (page - 1) * size;
-    const params = new URLSearchParams({ offset, limit: size });
-    if (type !== 'all') params.set('tipo', type === 'tv' ? 'Serie TV' : 'Film');
-    if (genres[section]) params.set('genere', genres[section]);
-    if (q) params.set('q', q);
-    if (section === 'views') params.set('sort', 'Views');
-    if (page === 1) params.set('count', 1);
-    return load(source, origin, '/api/v1/web/archive?' + params, body => {
-      const data = JSON.parse(body);
-      if (data?.ok !== true || !Array.isArray(data.items) || data.items.length > size) throw new Error('catalog');
-      const items = filter(data.items.map(row => fromJSON(row, origin, false)).filter(Boolean), type);
-      const total = Number.isSafeInteger(data.count) && data.count >= 0 ? data.count : undefined;
-      const more = total == null ? data.items.length === size : offset + data.items.length < total;
-      return { items, hasMore: data.items.length > 0 && more, ...(total == null ? {} : { total }) };
+    const params = new URLSearchParams();
+    if (page > 1) {
+      params.set('lang', 'it');
+      params.set('page', page);
+    }
+    if (section === 'views') params.set('sort', 'views');
+    if (type !== 'all') params.set('type', type === 'film' ? 'movie' : 'tv');
+    const genre = (type === 'tv' ? tvGenres : genres)[section];
+    if (genre) params.set('genre[]', genre);
+    if (q) params.set('search', q);
+    const path = '/it/archive' + (params.size ? '?' + params : '');
+    return load(source, origin, path, html => {
+      const data = readPage(html);
+      const { titles, totalCount: total } = data?.props || {};
+      if (data?.component !== 'Titles/Browse' || !Array.isArray(titles) || titles.length > communityPageSize ||
+          !Number.isSafeInteger(total) || total < titles.length) throw new InvalidCatalog();
+      const items = filter(titles.map(row => fromTitle(row, origin)).filter(Boolean), type);
+      if (titles.length && !items.length) throw new InvalidCatalog();
+      return { items, total, hasMore: titles.length > 0 && page * communityPageSize < total };
     });
+  }
+
+  async function browseCommunity(args, origin) {
+    const current = () => domains.state?.[args.source];
+    let next;
+    try {
+      const result = await community({ ...args, origin });
+      // Anche una risposta valida può arrivare dopo un cambio nelle impostazioni.
+      next = current();
+      if (!next || next.origin === origin) {
+        if (next?.ok === false) throw new Error('offline');
+        return { ...result, origin };
+      }
+    } catch (error) {
+      const { status, location } = error || {};
+      const redirect = [301, 302, 303, 307, 308].includes(status);
+      if (redirect) {
+        // Il redirect suggerisce solo un dominio. La verifica della home spetta al registro.
+        if (typeof location !== 'string' || location.length > 2048 || /[\\\s\x00-\x1f\x7f]/.test(location)) throw error;
+        const candidate = providerOrigin(args.source, location.startsWith('//') ? 'https:' + location : location, true);
+        if (candidate === origin) throw error;
+      } else if (!(error instanceof InvalidCatalog) && !canFailover(error, status)) {
+        throw error;
+      }
+      next = current();
+      if (!next || next.origin === origin) {
+        if (typeof domains.failover !== 'function') throw error;
+        next = redirect ? await domains.failover(args.source, origin, location) : await domains.failover(args.source, origin);
+      }
+    }
+    if (!next?.ok || !next.origin) throw new Error('offline');
+    const replacement = providerOrigin(args.source, next.origin);
+    if (replacement === origin) throw new Error('offline');
+    // Una sola ripetizione, ricreando anche gli URL delle immagini sul nuovo dominio.
+    const result = await community({ ...args, origin: replacement });
+    const active = current();
+    if (active && (!active.ok || active.origin !== replacement)) throw new Error('offline');
+    return { ...result, origin: replacement };
   }
 
   async function euro({ source, origin, q, section, page }) {
@@ -180,7 +233,7 @@ function createBrowse({ read, domains, parse }) {
       const items = await load(source, origin, '/search-route', body => {
         const { data } = JSON.parse(body);
         if (!Array.isArray(data) || data.length > 300) throw new Error('catalog');
-        return data.map(row => fromJSON(row, origin, true)).filter(Boolean);
+        return data.map(fromEuroJSON).filter(Boolean);
       }, form);
       return localPage(filter(items, type), page);
     }
@@ -220,14 +273,15 @@ function createBrowse({ read, domains, parse }) {
   return async function browse(input) {
     const args = parameters(input || {});
     const { source, page } = args;
-    // I film vengono cercati e sfogliati esclusivamente su Altadefinizione.
-    if (source === 'eurostreaming' && args.type === 'film') return { source, page, ok: true, ...empty };
+    // I film vengono cercati e sfogliati esclusivamente su StreamingCommunity.
+    if (source === 'eurostreaming' && (args.type === 'film' || args.section === 'featured')) {
+      return { source, page, ok: true, ...empty };
+    }
     try {
       const status = await domains.check(source);
       if (!status.ok || !status.origin) throw new Error('offline');
       const origin = providerOrigin(source, status.origin);
-      const reader = source === 'altadefinizione' ? alta : euro;
-      const result = await reader({ ...args, origin });
+      const result = source === 'streamingcommunity' ? await browseCommunity(args, origin) : await euro({ ...args, origin });
       let items = result.items;
       if (args.q) {
         const term = args.q.toLocaleLowerCase('it');

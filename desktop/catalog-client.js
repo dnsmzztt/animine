@@ -1,6 +1,7 @@
 'use strict';
 
 const { providerOrigin } = require('../source-domains');
+const { validDetail } = require('../streaming-community');
 
 function validTerm(value) {
   return typeof value === 'string' && value.trim() && /^[^\x00-\x1f\x7f-\x9f]{1,120}$/u.test(value);
@@ -18,20 +19,19 @@ function euroCatalog({ hostname, pathname, search, searchParams }) {
   return /^\/(?:(?:film|serie)(?:\/[\w-]+)?|novita|popolare)(?:\/page\/[1-9]\d{0,3})?\/?$/.test(pathname);
 }
 
-function altaCatalog({ pathname, search, searchParams }) {
-  if (pathname !== '/api/v1/web/archive') {
-    return !search && (pathname === '/cinema' || /^\/[\w-]+\/\d+-[\w-]+-streaming\.html$/.test(pathname));
+function communityCatalog({ pathname, search, searchParams }) {
+  if (pathname !== '/it/archive') {
+    return !search && (['/it', '/it/movies', '/it/tv-shows'].includes(pathname) ||
+      validDetail(pathname, 'tv') || validDetail(pathname, 'film'));
   }
-  const offset = searchParams.get('offset');
-  if (!/^(?:0|[1-9]\d{0,4})$/.test(offset) || offset > 44970 || offset % 30 ||
-      searchParams.get('limit') !== '30' || searchParams.get('count') !== '1') return false;
   for (const [key, value] of searchParams) {
     if (searchParams.getAll(key).length !== 1) return false;
-    if (['offset', 'limit', 'count'].includes(key)) continue;
-    if (key === 'tipo' && ['Film', 'Serie TV'].includes(value)) continue;
-    if (key === 'genere' && /^(Azione|Commedia|Drammatico|Fantascienza|Horror|Thriller)$/.test(value)) continue;
-    if (key === 'sort' && value === 'Views') continue;
-    if (key === 'q' && validTerm(value)) continue;
+    if (key === 'lang' && value === 'it') continue;
+    if (key === 'page' && /^[1-9]\d{0,3}$/.test(value) && Number(value) <= 1500) continue;
+    if (key === 'type' && ['tv', 'movie'].includes(value)) continue;
+    if (key === 'genre[]' && /^(?:1|3|4|5|7|10|12|13)$/.test(value)) continue;
+    if (key === 'sort' && value === 'views') continue;
+    if (key === 'search' && validTerm(value)) continue;
     return false;
   }
   return true;
@@ -43,9 +43,13 @@ function catalogRequest(url, options) {
   if (typeof url !== 'string' || url.length > 2048 || !/^https:\/\/[a-z\d.-]+(?:\/|$)/i.test(url) ||
       /[\\#\s\x00-\x1f\x7f]/.test(url)) throw new Error(invalid);
   const target = new URL(url);
-  const source = options.source ?? (/^(?:www\.)?(?:evrstrmng|eurostream(?:ing)?)\./.test(target.hostname) ? 'eurostreaming' : 'altadefinizione');
-  if (!['eurostreaming', 'altadefinizione'].includes(source)) throw new Error(invalid);
+  const source = options.source ?? (/^(?:www\.)?(?:evrstrmng|eurostream(?:ing)?)\./.test(target.hostname) ? 'eurostreaming' : 'streamingcommunity');
+  if (!['eurostreaming', 'streamingcommunity'].includes(source)) throw new Error(invalid);
   providerOrigin(source, target.origin);
+  // Rifiuta anche i segmenti '..' che URL eliminerebbe prima del controllo del percorso.
+  if (source === 'streamingcommunity' && /(?:^|\/)(?:\.|%2e){1,2}(?:\/|$)/i.test(url.split('?')[0])) {
+    throw new Error(invalid);
+  }
   if (source === 'eurostreaming' && !target.hostname.endsWith('evrstrmng.lat') && target.pathname === '/search-route' && !target.search &&
       options.method === 'POST' && typeof options.body === 'string' && options.body.length <= 2048) {
     let form;
@@ -57,12 +61,9 @@ function catalogRequest(url, options) {
       body: JSON.stringify({ host: target.hostname, locale: 'it', searchTerm: form.searchTerm }) };
   }
   const home = target.pathname === '/' && !target.search;
-  const catalog = source === 'eurostreaming' ? euroCatalog : altaCatalog;
+  const catalog = source === 'eurostreaming' ? euroCatalog : communityCatalog;
   if ((options.method ?? 'GET') !== 'GET' || options.body != null || (!home && !catalog(target))) {
     throw new Error(invalid);
-  }
-  if (target.pathname === '/api/v1/web/archive') {
-    return { url: target.href, method: 'GET', headers: { Accept: 'application/json' } };
   }
   return { url: target.href, method: 'GET' };
 }

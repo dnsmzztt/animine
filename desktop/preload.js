@@ -10,6 +10,7 @@ if (process.isMainFrame && process.argv.includes('--anymine-catalog')) {
     play: selection => ipcRenderer.invoke('viewer:play', selection),
     control: command => ipcRenderer.invoke('viewer:control', command),
     fullscreen: enabled => ipcRenderer.invoke('viewer:fullscreen', enabled),
+    onCatalogOrigin: callback => { ipcRenderer.on('viewer:catalog-origin', (_event, origin) => callback(origin)); },
     onFullscreen: callback => { ipcRenderer.on('viewer:fullscreen', (_event, enabled) => callback(enabled)); },
     stop: options => ipcRenderer.invoke('viewer:stop', options),
     resize: bounds => ipcRenderer.send('viewer:resize', bounds),
