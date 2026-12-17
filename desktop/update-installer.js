@@ -69,7 +69,8 @@ function createInstaller(executable = process.execPath) {
       } else {
         await run(powershell, [...psFlags, path.join(__dirname, 'prepare-windows.ps1'),
           '-Archive', archive, '-Stage', stage, '-AppDir', appDir, '-Version', asset.version, '-Arch', process.arch],
-        { windowsHide: true, timeout: 180000 });
+        // L'estrazione con l'antivirus attivo può richiedere diversi minuti sui PC lenti.
+        { windowsHide: true, timeout: 600000 });
       }
       await fs.promises.unlink(archive);
       await fs.promises.copyFile(path.join(__dirname, script), helper, fs.constants.COPYFILE_EXCL);
@@ -88,20 +89,43 @@ function createInstaller(executable = process.execPath) {
     let failed = false;
     child.once('error', () => { failed = true; });
     child.unref();
+    const armed = path.join(stage, 'armed');
+    // PowerShell può impiegare decine di secondi ad avviarsi con l'antivirus attivo.
     // Se il sistema blocca lo script l'app corrente deve restare aperta.
-    for (let i = 0; i < 100 && !failed && child.exitCode === null; i++) {
-      if (fs.existsSync(path.join(stage, 'armed'))) {
+    for (let i = 0; i < 600 && !failed && child.exitCode === null; i++) {
+      if (fs.existsSync(armed)) {
         fs.writeFileSync(path.join(stage, 'proceed'), '', { flag: 'wx' });
         return;
       }
       await wait(100);
     }
+    // Uno script avviato in ritardo non deve installare durante un tentativo successivo.
+    try { child.kill(); } catch { /* Già terminato. */ }
+    fs.rmSync(armed, { force: true });
     throw new Error('Il sistema non ha avviato l’installazione. AniMine è rimasta alla versione attuale.');
   }
   function discard() {
     try { fs.rmSync(stage, { recursive: true, force: true }); } catch { /* File ancora occupato. */ }
   }
   return { prepare, start, discard };
+}
+
+// I tentativi interrotti lasciano accanto all'app copie complete del programma.
+// Dopo un avvio riuscito quelle più vecchie di un'ora non servono più.
+function cleanupStages(executable = process.execPath, now = Date.now()) {
+  const parent = path.dirname(appDirectory(executable));
+  const active = process.argv.find(item => item.startsWith('--animine-update='))?.slice('--animine-update='.length);
+  let names;
+  try { names = fs.readdirSync(parent); } catch { return; }
+  for (const name of names) {
+    if (!/^\.animine-update-[a-zA-Z0-9]{6}$/.test(name) || name === active) continue;
+    const dir = path.join(parent, name);
+    try {
+      const info = fs.lstatSync(dir);
+      if (!info.isDirectory() || now - info.mtimeMs < 60 * 60 * 1000) continue;
+      fs.rmSync(dir, { recursive: true, force: true });
+    } catch { /* File ancora occupato: riprova al prossimo avvio. */ }
+  }
 }
 
 // Solo il nuovo processo conferma che la finestra si è caricata correttamente.
@@ -117,4 +141,4 @@ function confirmStartup(version) {
   } catch { /* In assenza della conferma rimane la copia di ripristino. */ }
 }
 
-module.exports = { createInstaller, confirmStartup, prepareMac };
+module.exports = { createInstaller, confirmStartup, cleanupStages, prepareMac };

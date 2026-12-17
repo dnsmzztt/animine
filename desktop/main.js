@@ -81,7 +81,11 @@ async function openLibrary() {
       .finally(() => mainWindow.destroy());
   });
   await mainWindow.loadURL(origin);
-  if (updatesEnabled) require('./update-installer').confirmStartup(app.getVersion());
+  if (updatesEnabled) {
+    const installer = require('./update-installer');
+    installer.confirmStartup(app.getVersion());
+    setTimeout(() => installer.cleanupStages(), 30000).unref();
+  }
 }
 
 if (app.requestSingleInstanceLock()) {

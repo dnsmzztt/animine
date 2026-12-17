@@ -18,7 +18,7 @@ function Move-AppDirectory([string]$Source, [string]$Destination) {
       [IO.Directory]::Move($Source, $Destination)
       return
     } catch {
-      if ($attempt -ge 39) { throw }
+      if ($attempt -ge 119) { throw }
       Start-Sleep -Milliseconds 250
     }
   }
@@ -51,6 +51,17 @@ for ($i = 0; $i -lt 50 -and ![IO.File]::Exists($proceed); $i++) {
   Start-Sleep -Milliseconds 100
 }
 if (![IO.File]::Exists($proceed)) { exit 1 }
+
+# I processi secondari di Electron (GPU, rete, crashpad) possono restare attivi
+# qualche secondo dopo il principale e bloccare lo spostamento della cartella.
+$appPrefix = $AppDir.TrimEnd('\') + '\'
+for ($i = 0; $i -lt 120; $i++) {
+  $running = @(Get-Process -ErrorAction SilentlyContinue | Where-Object {
+    $_.Path -and $_.Path.StartsWith($appPrefix, [StringComparison]::OrdinalIgnoreCase)
+  })
+  if ($running.Count -eq 0) { break }
+  Start-Sleep -Milliseconds 250
+}
 
 $moved = $false
 $installed = $false

@@ -32,7 +32,8 @@
       available: [`È disponibile AniMine ${version}. Puoi scaricarla ora e scegliere quando riavviare l’app.`, 'Scarica', 'download'],
       downloading: [next.progress === 100 ? 'Verifica del pacchetto in corso…' :
         `Download di AniMine ${version} in corso. Puoi chiudere questo pannello.`],
-      ready: [`AniMine ${version} è pronta. L’app si chiuderà e si riaprirà dopo l’installazione.`, 'Installa e riavvia', 'install'],
+      ready: [error ? `${error} Il pacchetto scaricato è ancora pronto: puoi riprovare senza scaricarlo di nuovo.`
+        : `AniMine ${version} è pronta. L’app si chiuderà e si riaprirà dopo l’installazione.`, 'Installa e riavvia', 'install'],
       installing: [`Installazione di AniMine ${version} in corso…`],
       error: [error || 'Aggiornamento non riuscito. Riprova tra poco.', 'Riprova', 'check'],
     }[phase];

@@ -37,13 +37,17 @@ function createUpdater({ current, notify, quit, lookup = findUpdate, installer =
   }
   async function install() {
     if (state.phase !== 'ready') return state;
-    show('installing', { version: asset.version });
+    const { version } = asset;
+    show('installing', { version });
     try {
       await pending.start();
       pending = null; // L'installer ha preso in carico i file.
       quit();
       return state;
-    } catch (error) { return failed(error); }
+    } catch (error) {
+      // Il pacchetto verificato resta pronto: un nuovo tentativo non deve ripetere il download.
+      return show('ready', { version, error: error.message });
+    }
   }
   return { status: () => state, check, download, install, dispose: () => pending?.discard() };
 }

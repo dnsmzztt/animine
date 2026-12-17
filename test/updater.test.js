@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { createUpdater, attachUpdater } = require('../desktop/updater');
-const { createInstaller } = require('../desktop/update-installer');
+const { createInstaller, cleanupStages } = require('../desktop/update-installer');
 
 const asset = { version: '0.6.0', url: 'https://example.test/never-sent' };
 const current = '0.5.0';
@@ -65,25 +65,74 @@ test('il controllo è passivo, il download e il riavvio richiedono due azioni es
   assert.deepEqual(calls, ['check', 'download', 'start', 'quit']);
 });
 
-test('se la verifica o l’avvio falliscono, elimina lo staging e lascia aperta la versione corrente', async () => {
-  for (const fail of ['prepare', 'start']) {
-    let discarded = 0;
-    const updater = createUpdater({
-      current, notify() {}, quit: () => assert.fail('L’app deve rimanere aperta'),
-      lookup: async () => asset,
-      installer: () => ({
-        async prepare() { if (fail === 'prepare') throw new Error('Pacchetto illeggibile'); },
-        async start() { throw new Error('Installazione bloccata'); },
-        discard() { discarded++; },
-      }),
-    });
-    await updater.check();
-    await updater.download();
-    await updater.install();
-    assert.equal(updater.status().phase, 'error');
-    assert.equal(discarded, 1);
-    assert.equal((await updater.check()).phase, 'available');
-  }
+test('se la verifica fallisce, elimina lo staging e lascia aperta la versione corrente', async () => {
+  let discarded = 0;
+  const updater = createUpdater({
+    current, notify() {}, quit: () => assert.fail('L’app deve rimanere aperta'),
+    lookup: async () => asset,
+    installer: () => ({
+      async prepare() { throw new Error('Pacchetto illeggibile'); },
+      async start() { assert.fail(); },
+      discard() { discarded++; },
+    }),
+  });
+  await updater.check();
+  await updater.download();
+  assert.equal(updater.status().phase, 'error');
+  assert.equal(discarded, 1);
+  assert.equal((await updater.check()).phase, 'available');
+});
+
+test('se l’avvio dell’installazione fallisce, si può riprovare senza scaricare di nuovo', async () => {
+  const calls = [];
+  let blocked = true;
+  const updater = createUpdater({
+    current, notify() {}, quit: () => calls.push('quit'),
+    lookup: async () => asset,
+    installer: () => ({
+      async prepare() { calls.push('download'); },
+      async start() {
+        calls.push('start');
+        if (blocked) throw new Error('Installazione bloccata.');
+      },
+      discard() { calls.push('discard'); },
+    }),
+  });
+  await updater.check();
+  await updater.download();
+  await updater.install();
+  assert.deepEqual(updater.status(), { phase: 'ready', current, version: asset.version, error: 'Installazione bloccata.' });
+  assert.equal((await updater.check()).phase, 'ready');
+  blocked = false;
+  await updater.install();
+  assert.deepEqual(calls, ['download', 'start', 'start', 'quit']);
+});
+
+test('dopo un avvio riuscito rimuove solo le copie di aggiornamento vecchie', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'animine-stages-'));
+  t.after(() => fs.rmSync(root, { force: true, recursive: true }));
+  const mac = process.platform === 'darwin';
+  const dir = path.join(root, mac ? 'AniMine.app' : 'AniMine');
+  const executable = path.join(dir, mac ? 'Contents/MacOS/AniMine' : 'AniMine.exe');
+  fs.mkdirSync(path.dirname(executable), { recursive: true });
+  const now = Date.now();
+  const make = (name, ageMinutes) => {
+    const stage = path.join(root, name);
+    fs.mkdirSync(path.join(stage, 'previous'), { recursive: true });
+    const time = new Date(now - ageMinutes * 60000);
+    fs.utimesSync(stage, time, time);
+  };
+  make('.animine-update-Old123', 120);
+  make('.animine-update-New123', 5);
+  make('.animine-update-toolong1', 120);
+  make('Downloads', 120);
+  fs.symlinkSync(path.join(root, 'Downloads'), path.join(root, '.animine-update-Link12'));
+  const link = path.join(root, '.animine-update-Link12');
+  const time = new Date(now - 120 * 60000);
+  fs.lutimesSync(link, time, time);
+  cleanupStages(executable, now);
+  assert.deepEqual(fs.readdirSync(root).sort(),
+    ['.animine-update-Link12', '.animine-update-New123', '.animine-update-toolong1', 'Downloads', path.basename(dir)].sort());
 });
 
 test('il controllo riprende dopo un errore di rete e non scarica se la versione è già aggiornata', async () => {
