@@ -1,7 +1,8 @@
 {
-  "name": "animine",
-  "productName": "AniMine",
-  "version": "0.6.1",
+  "name": "anymine",
+  "productName": "AnyMine",
+  "version": "0.7.0",
+  "anymineDesktop": true,
   "private": true,
   "main": "desktop/main.js",
   "scripts": {
@@ -9,6 +10,9 @@
     "start": "node server.js",
     "desktop": "electron .",
     "build:mac": "node desktop/build-mac.js",
+    "build:preview:mac": "node desktop/build-mac.js --preview",
+    "test:desktop:layout": "electron scripts/check-preview-filters.js",
+    "test:preview:filters": "electron scripts/check-preview-filters.js",
     "build:windows": "node desktop/build.js",
     "icons": "node scripts/build-icons.js",
     "build:mac-arm64": "node desktop/build-mac.js --arch=arm64",

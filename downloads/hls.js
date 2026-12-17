@@ -103,10 +103,11 @@ function ivFor(key, segment) {
 // Un segmento valido non è una pagina d'errore e, se è TS, inizia con il byte di sincronia 0x47.
 function validSegment(bytes, { key = null, iv = null, ts = true, decryptBlock } = {}) {
   if (!bytes || bytes.length < 1024) return false;
-  if (bytes[0] === 0x3c) return false;
-  if (!ts) return true;
-  if (!key) return bytes[0] === 0x47;
-  return decryptBlock(key, iv, bytes.subarray(0, 16))[0] === 0x47;
+  // Il primo byte cifrato può essere 0x3c anche per un video valido.
+  // Controlla la firma del contenuto solo dopo aver decifrato il primo blocco.
+  if (key && bytes.length % 16 !== 0) return false;
+  const first = key ? decryptBlock(key, iv, bytes.subarray(0, 16))[0] : bytes[0];
+  return ts ? first === 0x47 : first !== 0x3c;
 }
 
 module.exports = { parsePlaylist, localPlaylist, segmentName, keyName, ivFor, validSegment };

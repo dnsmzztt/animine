@@ -65,5 +65,5 @@ test('il backup si reimporta unendo i dati e tenendo il progresso più recente',
   assert.equal(progress['unity:9:1'].position, 900, 'il progresso locale più recente resta');
   assert.equal(progress['unity:9:2'].completed, true);
   assert.equal(store.getWatchlist().length, 2);
-  assert.throws(() => store.importBackup({ kind: 'altro' }), /backup di AniMine/);
+  assert.throws(() => store.importBackup({ kind: 'altro' }), /backup di AnyMine/);
 });

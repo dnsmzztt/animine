@@ -4,10 +4,10 @@ set -eu
 app=$1
 stage=$2
 parent=$3
-next="$stage/AniMine.app"
+next="$stage/AnyMine.app"
 backup="$stage/previous.app"
 case "$parent" in ''|*[!0-9]*) exit 1 ;; esac
-case "$stage" in "${app%/*}"/.animine-update-??????) ;; *) exit 1 ;; esac
+case "$stage" in "${app%/*}"/.anymine-update-??????) ;; *) exit 1 ;; esac
 [ -d "$app" ] && [ ! -L "$app" ] && [ -d "$next" ] && [ ! -L "$next" ] || exit 1
 [ ! -e "$backup" ] && [ ! -L "$backup" ] || exit 1
 for bundle in "$app" "$next"; do
@@ -24,7 +24,7 @@ done
 [ -f "$stage/proceed" ] || exit 1
 
 alert() {
-  /usr/bin/osascript -e 'display alert "Aggiornamento di AniMine" message "Installazione non riuscita. La versione precedente è stata conservata." as warning' || true
+  /usr/bin/osascript -e 'display alert "Aggiornamento di AnyMine" message "Installazione non riuscita. La versione precedente è stata conservata." as warning' || true
 }
 
 # Su un unico volume le rinomine non copiano i file e consentono il ripristino.

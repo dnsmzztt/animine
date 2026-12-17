@@ -1,24 +1,44 @@
 'use strict';
 
 const https = require('https');
+const { isIP } = require('node:net');
 const { URL } = require('url');
 const store = require('./store');
-const { createDomainRegistry, defaults } = require('./source-domains');
-const domains = createDomainRegistry(requestText, store.getDomains(), store.setDomain);
+const { createDomainRegistry, defaults, providerOrigin, publicLookup } = require('./source-domains');
+let catalogClient = requestText;
+const domains = createDomainRegistry((url, options) => {
+  const isMedia = options.source === 'altadefinizione' || options.source === 'eurostreaming';
+  return (isMedia ? catalogClient : requestText)(url, options);
+}, store.getDomains(), store.setDomain);
+
+function configureCatalog(read) {
+  const { createBrowse } = require('./preview-browse');
+  const { parse } = require('./catalog-parser');
+  catalogClient = read;
+  // L'archivio JSON restituisce 404 per alcuni filtri tramite Chromium.
+  // Il client HTTPS dell'app lo legge direttamente, senza cookie né redirect.
+  const browseRead = (url, options) => {
+    if (options.source === 'altadefinizione' && new URL(url).pathname === '/api/v1/web/archive') {
+      return requestText(url, { ...options, headers: { Accept: 'application/json' } });
+    }
+    return read(url, options);
+  };
+  module.exports.browse = createBrowse({ read: browseRead, domains, parse });
+}
 
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36';
 
 async function fetchText(url, options = {}) {
   const target = new URL(url);
-  const source = Object.keys(defaults).find(key => target.origin === domains.state[key].origin || target.origin === defaults[key]);
+  const source = ['unity', 'saturn'].find(key => target.origin === domains.state[key].origin || target.origin === defaults[key]);
   if (!source) return requestText(url, options);
-  const { origin, checkedAt } = await domains.check(source);
-  const read = base => requestText(base + target.pathname + target.search, options);
+  const { origin, checkedAt } = domains.refreshing ? domains.state[source] : await domains.check(source);
+  const read = base => requestText(base + target.pathname + target.search, { ...options, source });
   let response;
   let failure;
   try { response = await read(origin); } catch (error) { failure = error; }
-  if ((failure || response.status >= 400) && Date.now() - checkedAt > 60000) {
+  if ((failure || response.status >= 400) && !domains.refreshing && Date.now() - checkedAt > 60000) {
     const verified = await domains.check(source, { force: true });
     if (verified.origin !== origin) return read(verified.origin);
   }
@@ -30,9 +50,15 @@ function requestText(url, options = {}) {
   const { headers = {}, method = 'GET', body = null, redirects = 0, maxRedirects = 6 } = options;
   return new Promise((resolve, reject) => {
     const u = new URL(url);
+    if (u.protocol !== 'https:' || u.username || u.password || u.port || isIP(u.hostname) || u.hostname.startsWith('[')) {
+      throw new Error('Indirizzo della fonte non consentito.');
+    }
+    if (options.source) providerOrigin(options.source, u.origin);
+    const deadline = AbortSignal.timeout(options.timeout || 25000);
     const req = https.request(
       {
         hostname: u.hostname,
+        lookup: publicLookup,
         port: u.port || 443,
         path: u.pathname + u.search,
         method,
@@ -43,7 +69,7 @@ function requestText(url, options = {}) {
           ...headers,
         },
         timeout: options.timeout || 25000,
-        signal: options.signal,
+        signal: options.signal ? AbortSignal.any([options.signal, deadline]) : deadline,
       },
       (res) => {
         res.on('error', reject);
@@ -53,11 +79,22 @@ function requestText(url, options = {}) {
           redirects < maxRedirects
         ) {
           res.resume();
-          const next = new URL(res.headers.location, url).href;
+          let next;
+          try { next = new URL(res.headers.location, url).href; }
+          catch { return reject(new Error('Reindirizzamento non valido.')); }
           return resolve(requestText(next, { ...options, headers, method: 'GET', body: null, redirects: redirects + 1 }));
         }
         const chunks = [];
-        res.on('data', (c) => chunks.push(c));
+        let length = 0;
+        res.on('data', c => {
+          length += c.length;
+          if (length > (options.maxBytes || 16 * 1024 * 1024)) {
+            reject(new Error('Risposta della fonte troppo grande.'));
+            res.destroy();
+            return;
+          }
+          chunks.push(c);
+        });
         res.on('end', () =>
           resolve({
             status: res.statusCode,
@@ -67,7 +104,7 @@ function requestText(url, options = {}) {
         );
       }
     );
-    req.on('timeout', () => req.destroy(new Error('timeout ' + url)));
+    req.on('timeout', () => req.destroy(Object.assign(new Error('Tempo di attesa scaduto.'), { code: 'ETIMEDOUT' })));
     req.on('error', reject);
     if (body) req.write(body);
     req.end();
@@ -731,6 +768,7 @@ async function home(source) {
 }
 
 module.exports = {
+  configureCatalog,
   domains,
   fetchText,
   fetchJson,

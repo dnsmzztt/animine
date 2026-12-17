@@ -11,8 +11,8 @@ const { findUpdate, downloadUpdate } = require('../desktop/update-feed');
 const content = Buffer.from('abcd');
 const digest = 'sha256:' + createHash('sha256').update(content).digest('hex');
 function zip(target = 'macOS-arm64', version = '0.10.0') {
-  const name = `AniMine-${version}-${target}.zip`;
-  const url = `https://github.com/dnsmzztt/animine/releases/download/v${version}/${name}`;
+  const name = `AnyMine-${version}-${target}.zip`;
+  const url = `https://github.com/dnsmzztt/anymine/releases/download/v${version}/${name}`;
   return { version, name, size: content.length, digest, url };
 }
 function release(...files) {
@@ -22,7 +22,7 @@ function release(...files) {
   };
 }
 async function destination(t) {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'animine-download-'));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'anymine-download-'));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
   return path.join(dir, 'update.zip');
 }
@@ -39,7 +39,7 @@ test('sceglie solo lo ZIP della piattaforma e confronta numericamente le version
   }
   for (const current of ['0.10.0', '0.10.1', '1.0.0']) assert.equal(await findUpdate(current, 'win32', 'x64'), null);
   const [url, options] = fetch.mock.calls[0].arguments;
-  assert.equal(url, 'https://api.github.com/repos/dnsmzztt/animine/releases/latest');
+  assert.equal(url, 'https://api.github.com/repos/dnsmzztt/anymine/releases/latest');
   assert.equal(options.redirect, 'error');
   assert.ok(options.signal instanceof AbortSignal);
   data.draft = true;
@@ -47,6 +47,27 @@ test('sceglie solo lo ZIP della piattaforma e confronta numericamente le version
   data.draft = false;
   data.prerelease = true;
   assert.equal(await findUpdate('0.1.0', 'darwin', 'arm64'), null);
+});
+
+test('dopo la rinomina accetta solo gli asset AnyMine della nuova repository', async t => {
+  const file = zip('Windows-x64');
+  const old = { ...file, name: file.name.replace('AnyMine-', 'AniMine-'), url: file.url.replace('AnyMine-', 'AniMine-') };
+  let data = release(old, file);
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(data));
+  const check = () => findUpdate('0.7.0', 'win32', 'x64');
+  assert.deepEqual(await check(), file);
+  data = release(old);
+  await assert.rejects(check, /non è ancora disponibile/);
+  const legacyRepo = { ...file, url: file.url.replace('/anymine/', '/animine/') };
+  data = release(legacyRepo);
+  await assert.rejects(check, /non sono validi/);
+  const count = fetch.mock.callCount();
+  const target = await destination(t);
+  for (const asset of [old, legacyRepo]) {
+    await assert.rejects(() => downloadUpdate(asset, target), /non sono validi/);
+  }
+  assert.equal(fetch.mock.callCount(), count);
+  await assert.rejects(fs.stat(target), { code: 'ENOENT' });
 });
 
 test('rifiuta versioni ambigue, ZIP incompleti, hash mancanti e URL estranei', async t => {

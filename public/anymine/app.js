@@ -1,0 +1,487 @@
+'use strict';
+
+/* global $, $$, icon, esc, init, showView, state, loadHome, openDetail, openHistory, renderHistory,
+   renderWatchlist, scrollContainer, seriesInfoFor, resumeEntries, toast, sourceName, homeRequest, editionLabels, seriesCounts */
+
+(() => {
+  // La libreria dimostrativa è inclusa solo nella build di anteprima.
+  const library = document.documentElement.classList.contains('anymine-preview') ? window.anyLibrary : null;
+  const catalog = window.anyCatalog;
+  const onlineProgress = window.anyProgress;
+  const labels = { all: 'Home', anime: 'Anime', film: 'Film', tv: 'Serie TV' };
+  const paths = {
+    plus: '<path d="M5 12h14M12 5v14"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/>',
+    bookmark: '<path d="M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4z"/>',
+  };
+  const symbol = name => paths[name]
+    ? `<svg class="ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+        stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8">${paths[name]}</svg>` : icon(name);
+  let category = 'all';
+  let resetSelection = false;
+  let detail;
+  let recent = [];
+
+  function setup() {
+    const nav = $('#nav');
+    const anime = $('[data-view="home"]');
+    const top = $('[data-view="top"]');
+    top.classList.add('action-btn', 'section-action');
+    $('#top-row').previousElementSibling.append(top);
+    top.textContent = 'Vedi tutti';
+    top.setAttribute('aria-label', 'Vedi tutta la classifica anime');
+    for (const [view, name, glyph] of [['watchlist', 'Preferiti', 'bookmark'], ['history', 'Cronologia', 'history'],
+      ['downloads', 'Download', 'cloud-download']]) {
+      const button = $('[data-view="' + view + '"]');
+      button.innerHTML = symbol(glyph);
+      button.title = name;
+      button.setAttribute('aria-label', name);
+      $('#source-open').before(button);
+    }
+    const brand = document.createElement('button');
+    brand.className = 'nav-brand';
+    brand.innerHTML = '<img src="/anymine/logo.svg" alt="AnyMine · Home" draggable="false">';
+    brand.onclick = () => discover('all');
+    $('.nav-brand').replaceWith(brand);
+    anime.textContent = 'Anime';
+    $('#hero').className = 'am-lead';
+    for (const [key, name] of Object.entries(labels)) {
+      if (key === 'anime') continue;
+      const button = document.createElement('button');
+      button.className = 'nav-item';
+      button.dataset.hub = key;
+      button.textContent = name;
+      button.onclick = () => discover(key);
+      if (key === 'all') nav.prepend(button);
+      else nav.append(button);
+    }
+    const sources = $('#source-open');
+    sources.innerHTML = icon('adjustments-horizontal');
+    sources.title = 'Fonti del catalogo';
+    sources.setAttribute('aria-label', sources.title);
+    sources.setAttribute('aria-controls', 'any-domains');
+    sources.onclick = () => {
+      const type = state.view === 'sample' ? detail.item.type : state.view === 'discover' ? category : null;
+      window.anyDomains.open(['film', 'tv'].includes(type) ? 'catalog' : state.source);
+    };
+    $('#main').insertAdjacentHTML('afterbegin', `
+      <section id="view-discover" class="view hidden">
+        <div id="am-lead" class="am-lead"></div>
+        <div id="am-shelves">
+          <div id="am-browse"></div>
+          <div id="am-personal"></div>
+          <div id="am-online"></div>
+          <div id="am-anime"></div>
+        </div>
+      </section>`);
+    if (library) {
+      $('#am-shelves').insertAdjacentHTML('beforeend', `
+        <details id="am-local"><summary>Prova il lettore con un video locale</summary>
+          <p class="muted">Scegli una scheda dimostrativa e associa un file dal dispositivo.</p>
+          <div id="am-examples"></div>
+        </details>`);
+      $('#view-discover').insertAdjacentHTML('afterend', '<section id="view-sample" class="view hidden"></section>');
+      document.addEventListener('anymine:player-closed', () => {
+        if (state.view === 'sample') renderDetail();
+      });
+    }
+    $('#history-query').placeholder = 'Cerca un titolo';
+    $('#watchlist-empty').textContent = 'Aggiungi un titolo ai preferiti dalla sua scheda.';
+    $('#downloads-empty').textContent = 'Nessun episodio scaricato. Per scaricare un anime, apri il menu di un episodio e scegli Scarica.';
+    $('#releases-back').innerHTML = icon('arrow-left') + 'Anime';
+    $('#releases-back').setAttribute('aria-label', 'Torna ad Anime');
+    $('#watchlist-grid').before(section('am-favorites'));
+    $('#results-grid').before(section('am-results'));
+    const refreshProgress = () => {
+      if (state.view === 'discover') personalShelf();
+      if (state.view === 'history') renderHistory();
+    };
+    document.addEventListener('anymine:online-closed', refreshProgress);
+    document.addEventListener('anymine:player-closed', refreshProgress);
+    $('#am-card-dialog').addEventListener('close', refreshProgress);
+    document.addEventListener('anymine:catalog', () => {
+      if (state.view === 'watchlist') favorites();
+    });
+    catalog.refresh();
+    setInterval(catalog.refresh, 4 * 60 * 60 * 1000);
+  }
+
+  function section(id) {
+    const el = document.createElement('div');
+    el.id = id;
+    return el;
+  }
+
+  function discover(type) {
+    category = type;
+    resetSelection = true;
+    showView('discover');
+  }
+
+  function backToHome() {
+    if (state.view === 'discover' && window.anyDiscover.atHome()) return false;
+    discover('all');
+    return true;
+  }
+
+  function onView(name) {
+    document.body.classList.toggle('am-landing', name === 'discover' || name === 'home');
+    const current = name === 'sample' ? detail.item.type :
+      name === 'discover' ? category : ['home', 'releases', 'top', 'detail'].includes(name) ? 'anime' : null;
+    for (const button of $$('#nav button')) {
+      const active = (button.dataset.hub || 'anime') === current;
+      button.classList.toggle('active', active);
+      if (active) button.setAttribute('aria-current', 'page');
+      else button.removeAttribute('aria-current');
+    }
+    if (name === 'discover') {
+      window.anyDiscover.start(category, resetSelection);
+      resetSelection = false;
+      shelves();
+    }
+  }
+
+  function art(id) {
+    return `<span aria-hidden="true" class="am-still" style="--x:${id % 3 * 50}%;--y:${Math.floor(id / 3) * 50}%"></span>`;
+  }
+
+  function duration(seconds) {
+    const mins = Math.ceil(seconds / 60);
+    return [mins >= 60 ? Math.floor(mins / 60) + ' h' : '', mins % 60 ? mins % 60 + ' min' : ''].filter(Boolean).join(' ');
+  }
+
+  function length(item) {
+    if (item.type === 'film') return duration(item.duration);
+    const seasons = item.episodes.at(-1).season;
+    return seasons > 1 ? seasons + ' stagioni' : item.episodes.length + ' episodi';
+  }
+
+  function part(item, number) {
+    const episode = item.episodes[number - 1];
+    if (item.type === 'film') return 'Film';
+    return item.type === 'tv' ? 'S' + episode.season + ' E' + episode.episode : 'Ep. ' + number;
+  }
+
+  function heroContent(item) {
+    return `${art(item.id)}
+      <div class="am-kicker">${labels[item.type]} <span>•</span> ${esc(item.genre)}</div>
+      <h1>${esc(item.title)}</h1>
+      <p>${esc(item.description)}</p>`;
+  }
+
+  function bindFavorite(parent, item) {
+    const button = parent.querySelector('.am-save');
+    function update() {
+      const saved = library.isFavorite(item.id);
+      button.innerHTML = symbol(saved ? 'check' : 'plus');
+      button.setAttribute('aria-pressed', saved);
+      button.title = saved ? 'Rimuovi dai preferiti' : 'Aggiungi ai preferiti';
+      button.setAttribute('aria-label', button.title);
+    }
+    update();
+    button.onclick = () => {
+      const saved = library.toggleFavorite(item.id);
+      update();
+      toast(saved ? 'Aggiunto ai preferiti' : 'Rimosso dai preferiti');
+    };
+  }
+
+  function posterFor(item, wide = false) {
+    const url = wide ? item.backdrop || item.poster : item.poster || item.backdrop;
+    return `<img class="poster" loading="lazy" referrerpolicy="no-referrer" src="${esc(url || '/app-mark.png')}" alt="">`;
+  }
+
+  function tile({ item, number, record, upNext, live, action, subtitle }) {
+    const button = document.createElement('button');
+    button.className = 'am-tile';
+    button.dataset.type = item.type || 'anime';
+    const progress = record && !upNext ? Math.min(100, 100 * record.position / record.duration) : 0;
+    const caption = subtitle || (number
+      ? [live ? 'Ep. ' + number : part(item, number), upNext ? 'Prossimo episodio' :
+        record.completed ? 'Visto' : 'Mancano ' + duration(record.duration - record.position)].join(' · ')
+      : [item.genre, length(item)].join(' · '));
+    const poster = live ? posterFor(item, true) : art(item.id);
+    button.innerHTML = `<span class="am-thumb">${poster}
+      ${progress ? `<span class="am-meter"><i style="width:${progress}%"></i></span>` : ''}
+      </span><strong>${esc(item.title)}</strong><small>${esc(caption)}</small>`;
+    button.onclick = action || (() => openSample(item, number));
+    return button;
+  }
+
+  function shelf(title, entries, more, action, columns = 4) {
+    const block = document.createElement('section');
+    block.className = 'am-shelf';
+    block.innerHTML = `<div class="am-heading"><h2>${esc(title)}</h2>
+      ${more ? `<button>${esc(more)} ${icon('chevron-right')}</button>` : ''}</div>
+      <div class="am-grid" style="--cols:${columns}"></div>`;
+    if (more) block.querySelector('button').onclick = action;
+    block.lastElementChild.append(...entries.map(tile));
+    return block;
+  }
+
+  function liveResume() {
+    const entries = [];
+    for (const entry of resumeEntries()) {
+      const item = seriesInfoFor(entry.animeKey, entry.records);
+      if (item) entries.push({ ...entry, item, live: true, action: () => openDetail(item, entry.number) });
+    }
+    return entries;
+  }
+
+  function onlinePart({ item, season, episode }) {
+    return item.type === 'film' ? 'Film' : 'S' + season + ' E' + episode;
+  }
+
+  function personalShelf() {
+    const anime = category === 'all' ? liveResume() : [];
+    const local = library?.resume({ playedOnly: true }) || [];
+    const records = onlineProgress.continueWatching(category, anime, local).map(entry => {
+      const { item, record, upNext } = entry;
+      if (entry.kind === 'local') {
+        const subtitle = part(item, entry.number) + ' · File locale · ' + duration(record.duration - record.position);
+        return { ...entry, subtitle };
+      }
+      if (entry.kind !== 'online') return entry;
+      const status = upNext ? 'Prossimo episodio' : 'Mancano ' + duration(record.duration - record.position);
+      return { ...entry, live: true, subtitle: onlinePart(entry) + ' · ' + status, action: () => catalog.open(item) };
+    });
+    const personal = $('#am-personal');
+    personal.replaceChildren();
+    if (!records.length) return;
+    const section = shelf('Continua a guardare', records.slice(0, 4), 'Cronologia', openHistory);
+    if (records.length > 4) {
+      const button = section.querySelector('button');
+      const grid = section.lastElementChild;
+      button.textContent = 'Vedi tutti';
+      button.setAttribute('aria-expanded', 'false');
+      button.onclick = () => {
+        const expanded = button.getAttribute('aria-expanded') === 'true';
+        button.textContent = expanded ? 'Vedi tutti' : 'Riduci';
+        button.setAttribute('aria-expanded', !expanded);
+        if (expanded) [...grid.children].slice(4).forEach(card => card.remove());
+        else grid.append(...records.slice(4).map(tile));
+      };
+    }
+    personal.append(section);
+  }
+
+  function shelves() {
+    const mixed = category === 'all';
+    personalShelf();
+    const anime = $('#am-anime');
+    anime.replaceChildren();
+    if (mixed && recent.length) anime.append(shelf('Ultimi anime', recent.slice(0, 4), 'Vai ad Anime', () => loadHome()));
+    if (!library) return;
+    const sampleList = $('#am-examples');
+    sampleList.replaceChildren();
+    const recordsById = new Map(library.resume().map(entry => [entry.item.id, entry]));
+    for (const type of mixed ? ['film', 'tv', 'anime'] : [category]) {
+      const items = library.titles.filter(item => item.type === type).map(item => recordsById.get(item.id) || { item });
+      sampleList.append(shelf(labels[type] + ' di esempio', items, '', null, 3));
+    }
+  }
+
+  function animeLoading() {
+    window.anySpotlight.render($('#hero'), [], { loading: true });
+  }
+
+  function animeLoaded(data) {
+    const episodes = (data.latestEpisodes || []).filter(ep => ep.title && (ep.banner || ep.poster));
+    const featured = episodes.length ? episodes : data.latestEpisodes?.length ? data.latestEpisodes : data.topAnime || [];
+    const seen = new Set();
+    const picks = [];
+    for (const entry of featured) {
+      if (!entry.title || seen.has(entry.title)) continue;
+      seen.add(entry.title);
+      const episode = entry.episodeNumber != null;
+      const item = episode ? { source: data.source, id: entry.animeId, slug: entry.animeSlug, title: entry.title,
+        preferredEdition: entry.editions?.[0], poster: entry.poster } : entry;
+      const facts = [episode ? 'Episodio ' + entry.episodeNumber : seriesCounts(entry),
+        ...(entry.editions || []).map(key => editionLabels[key]), entry.runtime && Math.round(entry.runtime / 60) + ' min'];
+      picks.push({ ...item, type: 'anime', backdrop: entry.banner, genre: facts.filter(Boolean).join(' · '),
+        episode: entry.episodeNumber, item });
+      if (picks.length === 5) break;
+    }
+    window.anySpotlight.render($('#hero'), picks, {
+      category: 'anime-' + data.source,
+      open: pick => openDetail(pick.item),
+      play: picks[0]?.episode != null ? pick => openDetail(pick.item, pick.episode) : undefined,
+    });
+    recent = (data.latestEpisodes || []).map(ep => {
+      const item = { source: data.source, id: ep.animeId, slug: ep.animeSlug, title: ep.title,
+        preferredEdition: ep.editions?.[0], poster: ep.banner || ep.poster };
+      return { item, live: true, subtitle: 'Ep. ' + ep.episodeNumber + ' · ' + sourceName(data.source),
+        action: () => openDetail({ ...item, poster: ep.poster }, ep.episodeNumber) };
+    });
+    if (state.view === 'discover' && category === 'all') shelves();
+  }
+
+  function openSample(item, number) {
+    const current = library.resume().find(entry => entry.item === item);
+    const ep = item.episodes[(number || current?.number || 1) - 1];
+    const back = state.view === 'sample' ? detail.back : { view: state.view, scroll: scrollContainer().scrollTop };
+    detail = { item, number: ep.number, back, season: ep.season };
+    showView('sample');
+    renderDetail();
+    $('#am-back').focus({ preventScroll: true });
+  }
+
+  function goBack() {
+    const { back } = detail;
+    showView(back.view);
+    if (back.view === 'watchlist') renderWatchlist();
+    if (back.view === 'history') renderHistory();
+    scrollContainer().scrollTop = back.scroll;
+  }
+
+  function renderDetail() {
+    const { item, number, season } = detail;
+    const root = $('#view-sample');
+    const film = item.type === 'film';
+    const current = library.progress(item.id, number);
+    const play = window.anyPlayer.has(item, number) ?
+      (current && !current.completed ? 'Riprendi' : 'Riproduci') : 'Apri video locale';
+    const seasons = item.episodes.at(-1).season;
+    root.innerHTML = `
+      <button class="action-btn back-btn" id="am-back">${icon('arrow-left')}Indietro</button>
+      <div class="am-lead am-feature">${heroContent(item)}
+        <div class="am-actions">
+          <button class="am-primary">${icon('player-play-filled')}${play}${film ? '' : ' · ' + part(item, number)}</button>
+          <button class="am-save"></button>
+          ${film ? `<button class="am-mark" aria-pressed="${!!current?.completed}">${icon('check')}${current?.completed ? 'Visto' : 'Segna come visto'}</button>` : ''}
+        </div>
+      </div>
+      <div class="am-caption"><strong>${length(item)} · Titolo dimostrativo</strong>
+        <span>Scegli un video per provare il lettore. Il file rimane sul dispositivo.</span></div>
+      ${film ? '' : `<div class="am-heading"><h2>Episodi</h2>
+        ${seasons > 1 ? `<select aria-label="Stagione" id="am-season">
+          ${Array.from({ length: seasons }, (_, i) =>
+            `<option value="${i+1}" ${season === i+1 ? 'selected' : ''}>Stagione ${i+1}</option>`).join('')}
+        </select>` : ''}</div><div id="am-episodes"></div>`}`;
+    $('#am-back').onclick = goBack;
+    bindFavorite(root, item);
+    root.querySelector('.am-primary').onclick = () => window.anyPlayer.open(item, number);
+    function mark(n) {
+      library.toggleWatched(item.id, n);
+      renderDetail();
+      const selector = film ? '.am-mark' : `[data-number="${n}"] .am-mark`;
+      root.querySelector(selector)?.focus({ preventScroll: true });
+    }
+    if (film) {
+      root.querySelector('.am-mark').onclick = () => mark(number);
+      return;
+    }
+    if (seasons > 1) $('#am-season').onchange = event => {
+      detail.season = Number(event.target.value);
+      detail.number = item.episodes.find(ep => ep.season === detail.season).number;
+      renderDetail();
+      $('#am-season').focus({ preventScroll: true });
+    };
+    for (const ep of item.episodes.filter(ep => ep.season === season)) {
+      const row = document.createElement('div');
+      row.className = 'am-episode';
+      row.dataset.number = ep.number;
+      const record = library.progress(item.id, ep.number);
+      const done = !!record?.completed;
+      const left = record && !done ? 'Mancano ' + duration(record.duration - record.position) : duration(record?.duration || ep.duration);
+      const label = done ? 'Segna come non visto' : 'Segna come visto';
+      row.innerHTML = `<button aria-current="${ep.number === number}" class="am-episode-play">
+        ${icon('player-play-filled')}<strong>${ep.episode}. ${esc(ep.title)}</strong><small>${left}</small>
+        </button><button class="am-mark" aria-pressed="${done}" title="${label}" aria-label="${label} · ${esc(ep.title)}">
+        ${icon(done ? 'circle-check' : 'circle')}</button>`;
+      row.firstElementChild.onclick = () => {
+        detail.number = ep.number;
+        renderDetail();
+        root.querySelector(`[data-number="${ep.number}"] .am-episode-play`).focus({ preventScroll: true });
+        window.anyPlayer.open(item, ep.number);
+      };
+      row.lastElementChild.onclick = () => mark(ep.number);
+      $('#am-episodes').append(row);
+    }
+  }
+
+  function favorites() {
+    const items = library?.favorites() || [];
+    const online = catalog.favorites();
+    const total = state.watchlist.length + items.length + online.length;
+    $('#watchlist-count').textContent = total + (total === 1 ? ' titolo' : ' titoli');
+    $('#watchlist-empty').classList.toggle('hidden', total > 0);
+    const box = $('#am-favorites');
+    box.replaceChildren();
+    if (online.length) box.append(catalog.shelf('Film e serie TV', online));
+    if (items.length) box.append(shelf('In anteprima', items.map(item => ({ item }))));
+  }
+
+  function historyCard({ item, record, number }) {
+    const local = number != null;
+    const partName = local ? part(item, number) + ' · File locale' : onlinePart(record);
+    const title = item.title + ' · ' + partName;
+    const time = new Date(record.updatedAt).toLocaleString('it-IT',
+      { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    const card = document.createElement('article');
+    card.className = 'card history-row';
+    card.dataset.type = item.type;
+    const status = record.completed ? icon('circle-check') + 'Visto' : icon('hourglass-low') + duration(record.duration - record.position);
+    card.innerHTML = `
+      <button type="button" class="card-open" aria-label="${esc(title)}"></button>
+      <div class="history-thumb">${local ? art(item.id) : posterFor(item)}
+        ${record.completed ? '' : `<div class="episode-track"><div class="episode-progress" style="width:${100 * record.position / record.duration}%"></div></div>`}
+      </div>
+      <div class="history-body">
+        <div class="history-line"><span class="title">${esc(item.title)}</span><span class="history-time">${icon('clock')}${esc(time)}</span></div>
+        <div class="history-facts"><span>${esc(partName)}</span><span class="time-left">${status}</span></div>
+      </div>
+      <button type="button" class="tool-btn history-remove" aria-label="Rimuovi ${esc(title)} dalla cronologia">${icon('x')}</button>`;
+    card.querySelector('.card-open').onclick = () => local ? openSample(item, number) :
+      catalog.open(item, { season: record.season, episode: record.episode });
+    card.querySelector('.history-remove').onclick = () => {
+      if (local) library.removeProgress(item.id, number);
+      else onlineProgress.remove(item, record.season, record.episode);
+      renderHistory();
+      toast(item.title + ' rimosso dalla cronologia');
+    };
+    return card;
+  }
+
+  function history({ query, filter }) {
+    const q = query.trim().toLocaleLowerCase('it');
+    const local = library?.history({ playedOnly: true }) || [];
+    const online = onlineProgress.history().map(record => ({ item: record.item, record }));
+    const records = [...online, ...local].filter(({ item, record }) =>
+      item.title.toLocaleLowerCase('it').includes(q) && (filter === 'all' || (filter === 'done') === record.completed))
+      .sort((a, b) => b.record.updatedAt - a.record.updatedAt);
+    $('#history-stats').hidden = !Object.keys(state.progress).length;
+    if (!$('#history-stats').hidden) {
+      const stat = $('#history-stats .stat-tile span');
+      stat.lastChild.textContent = 'Anime · Ultimi 7 giorni';
+    }
+    if (!records.length) {
+      $('#history-empty').textContent = q || filter !== 'all' ? 'Nessun titolo corrisponde alla ricerca.' :
+        'I film e gli episodi che guardi compariranno qui.';
+      return;
+    }
+    $('#history-empty').classList.add('hidden');
+    const section = document.createElement('section');
+    section.className = 'history-day';
+    section.innerHTML = '<h3>Film, serie TV e video locali</h3><div class="history-rows"></div>';
+    section.lastElementChild.append(...records.map(historyCard));
+    $('#history-list').prepend(section);
+  }
+
+  function libraryLoaded() {
+    if (state.view === 'discover') shelves();
+    if (state.view === 'history') renderHistory();
+    if (state.view !== 'home' && !homeRequest) loadHome(true);
+  }
+
+  window.anyMine = { onView, backToHome, favorites, history, animeLoading, animeLoaded, libraryLoaded, ...window.anySearch };
+  setup();
+  $('#gq').maxLength = 120;
+  init();
+  $('#search-open').title = 'Cerca un titolo (' + (/Mac/.test(navigator.platform) ? '⌘F' : 'Ctrl+F') + ')';
+  $('#search-open').setAttribute('aria-label', 'Cerca un titolo');
+  $('#search-dialog').setAttribute('aria-label', 'Ricerca');
+  $('#gq').placeholder = 'Cerca anime, film e serie TV…';
+  $('#gq').setAttribute('aria-label', 'Cerca anime, film e serie TV');
+  discover('all');
+})();

@@ -150,6 +150,7 @@ function showView(name) {
     else b.removeAttribute('aria-current');
   });
   scrollContainer().scrollTop = 0;
+  window.anyMine?.onView(name);
 }
 
 // ---------------------------------------------------------------------------
@@ -449,6 +450,7 @@ function renderWatchlist() {
     markNewEpisode(card, w.key);
     grid.appendChild(card);
   }
+  window.anyMine?.favorites();
 }
 
 // ---------------------------------------------------------------------------
@@ -650,13 +652,16 @@ function refreshProgressViews() {
 // ---------------------------------------------------------------------------
 
 let homeRequest = 0;
-async function loadHome() {
+async function loadHome(background = false) {
   const request = ++homeRequest;
-  $('.hero-actions').classList.add('hidden');
-  showView('home');
-  $('#hero-title').textContent = 'Caricamento…';
-  $('#hero-meta').textContent = '';
-  $('.hero-bg').style.backgroundImage = 'none';
+  if (background !== true) showView('home');
+  if (window.anyMine) window.anyMine.animeLoading();
+  else {
+    $('.hero-actions').classList.add('hidden');
+    $('#hero-title').textContent = 'Caricamento…';
+    $('#hero-meta').textContent = '';
+    $('.hero-bg').style.backgroundImage = 'none';
+  }
   $('#top-row').replaceChildren();
   $('#calendar-section').classList.add('hidden');
   $('#latest-row').innerHTML = '<div class="muted">Caricamento…</div>';
@@ -670,14 +675,7 @@ async function loadHome() {
   }
 }
 
-function renderHome(d) {
-  homeSeries.clear();
-  updateNewEpisodes(d);
-  for (const item of [...(d.latestEpisodes || []), ...(d.calendar || [])]) homeSeries.set(progressKeyFor(item), item);
-  for (const item of d.topAnime || []) {
-    homeSeries.set(seriesKey(item), item);
-  }
-  renderResumeRow();
+function renderHomeHero(d) {
   const first = (d.latestEpisodes || []).find((x) => x.poster) || d.latestEpisodes && d.latestEpisodes[0];
   const featured = first || d.topAnime?.[0];
   if (featured) {
@@ -700,7 +698,18 @@ function renderHome(d) {
   }
   $('.hero-actions').classList.toggle('hidden', !featured);
   $('#hero-kicker').textContent = sourceName(d.source);
+}
 
+function renderHome(d) {
+  homeSeries.clear();
+  updateNewEpisodes(d);
+  for (const item of [...(d.latestEpisodes || []), ...(d.calendar || [])]) homeSeries.set(progressKeyFor(item), item);
+  for (const item of d.topAnime || []) {
+    homeSeries.set(seriesKey(item), item);
+  }
+  renderResumeRow();
+  if (window.anyMine) window.anyMine.animeLoaded(d);
+  else renderHomeHero(d);
   renderRow('latest-row', d.latestEpisodes || [], true);
   const failed = section => d.unavailable || d.errors?.some(message => message.startsWith(d.source + '-' + section + ':'));
   if (!d.latestEpisodes?.length) {
@@ -726,7 +735,7 @@ function renderHome(d) {
       pubDate: null,
       runtime: null,
     })), true, false);
-  } else if (d.source === 'unity' && failed('cal') && featured) {
+  } else if (d.source === 'unity' && failed('cal') && (d.latestEpisodes?.length || d.topAnime?.length)) {
     calSec.classList.remove('hidden');
     catalogMessage($('#calendar-row'), 'Calendario non raggiungibile.', loadHome);
   } else {
@@ -836,10 +845,19 @@ let gqTimer = null;
 let suggestionRequest = 0;
 let searchRequest = 0;
 let searchQuery = '';
+let animeResults = null;
+
+function renderSearchStatus() {
+  const pending = !animeResults || window.anyMine?.searching();
+  const total = (animeResults?.count || 0) + (window.anyMine?.resultCount() || 0);
+  const count = total ? total + (total === 1 ? ' risultato.' : ' risultati.') : '';
+  $('#search-status').textContent = [count, pending ? 'Ricerca in corso…' : '', animeResults?.notice]
+    .filter(Boolean).join(' ') || (window.anyMine?.searchIncomplete?.() ? 'Ricerca incompleta.' : 'Nessun risultato.');
+}
 
 function searchAvailability(errors) {
   const unavailable = ['unity', 'saturn'].filter(source => errors?.some(error => error.startsWith(source + ':')));
-  if (unavailable.length === 2) return 'Entrambe le fonti sono temporaneamente irraggiungibili.';
+  if (unavailable.length === 2) return 'Entrambe le fonti anime sono temporaneamente irraggiungibili.';
   if (unavailable.length === 1) return sourceName(unavailable[0]) + ' è temporaneamente irraggiungibile.';
   return '';
 }
@@ -849,6 +867,7 @@ function initGlobalSearch() {
   const box = $('#gq-results');
   const dialog = $('#search-dialog');
   const open = () => {
+    if (window.anyMine && document.querySelector('dialog[open]:not(#search-dialog)')) return;
     if ($('#source-dialog').open) $('#source-dialog').close();
     if (!dialog.open) {
       input.value = state.view === 'search' ? searchQuery : '';
@@ -909,16 +928,19 @@ async function liveSearch(q) {
   const box = $('#gq-results');
   box.classList.remove('hidden');
   box.innerHTML = '<div class="gq-item muted">Ricerca…</div>';
+  window.anyMine?.suggestions(q, box);
   try {
     const d = await api('/api/search?q=' + encodeURIComponent(q));
     if (request !== suggestionRequest || !$('#search-dialog').open || $('#gq').value.trim() !== q) return;
     const items = (d.results || []).slice(0, 8);
-    box.innerHTML = '';
+    box.querySelector('.muted')?.remove();
     if (!items.length) {
+      if (!searchAvailability(d.errors) && box.querySelector('button, [data-am-pending]')) return;
       const notice = document.createElement('div');
       notice.className = 'gq-item muted';
       notice.setAttribute('role', 'status');
       notice.textContent = searchAvailability(d.errors) || 'Nessun risultato';
+      if (!searchAvailability(d.errors)) notice.dataset.animeEmpty = '';
       box.appendChild(notice);
       return;
     }
@@ -940,7 +962,10 @@ async function liveSearch(q) {
       if (!it.editions?.length) loadVisibleCardFacts(el, it);
     }
   } catch (e) {
-    if (request === suggestionRequest && $('#search-dialog').open && $('#gq').value.trim() === q) box.innerHTML = '<div class="gq-item muted" role="status">Ricerca non disponibile</div>';
+    if (request === suggestionRequest && $('#search-dialog').open && $('#gq').value.trim() === q) {
+      const notice = box.querySelector('.muted');
+      if (notice) notice.textContent = 'Ricerca anime non disponibile';
+    }
   }
 }
 
@@ -957,6 +982,8 @@ async function doSearch(q) {
   const retry = $('#search-retry');
   const grid = $('#results-grid');
   grid.replaceChildren();
+  animeResults = null;
+  window.anyMine?.results(q);
   status.textContent = 'Ricerca in corso…';
   retry.classList.add('hidden');
   try {
@@ -964,13 +991,14 @@ async function doSearch(q) {
     if (request !== searchRequest) return;
     const items = d.results || [];
     const notice = searchAvailability(d.errors);
-    const count = items.length ? items.length + (items.length === 1 ? ' risultato.' : ' risultati.') : '';
-    status.textContent = [count, notice].filter(Boolean).join(' ') || 'Nessun risultato.';
+    animeResults = { count: items.length, notice };
+    renderSearchStatus();
     retry.classList.toggle('hidden', !notice);
     for (const it of items) grid.appendChild(animeCard(it));
   } catch {
     if (request !== searchRequest) return;
-    status.textContent = 'Impossibile caricare i risultati.';
+    animeResults = { count: 0, notice: window.anyMine ? 'Ricerca anime non disponibile.' : 'Impossibile caricare i risultati.' };
+    renderSearchStatus();
     retry.classList.remove('hidden');
   }
 }
@@ -1839,7 +1867,7 @@ function finishEpisode(p, advance) {
 // Tasto Indietro di Android e del telecomando: chiude ciò che è aperto o torna indietro di un passo.
 // Restituisce false solo sulla Home, così l'app può uscire.
 window.aniMineBack = () => {
-  const dialog = document.querySelector('dialog[open]');
+  const dialog = document.activeElement?.closest('dialog[open]') || document.querySelector('dialog[open]');
   if (dialog) {
     dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
     if (dialog.open) dialog.close();
@@ -1858,11 +1886,12 @@ window.aniMineBack = () => {
     document.exitFullscreen().catch(() => {});
     return true;
   }
-  const back = { player: '#btn-player-back', detail: '#btn-back', releases: '#releases-back' }[state.view];
+  const back = { player: '#btn-player-back', detail: '#btn-back', releases: '#releases-back', sample: '#am-back' }[state.view];
   if (back) {
     $(back).click();
     return true;
   }
+  if (window.anyMine) return window.anyMine.backToHome();
   if (state.view !== 'home') {
     $('.nav-item[data-view="home"]').click();
     return true;
@@ -1884,7 +1913,7 @@ function initDirectionalNavigation() {
         return;
       }
       if (document.fullscreenElement || active.matches('input[type=search], select')) return;
-      const back = { player: '#btn-player-back', detail: '#btn-back', releases: '#releases-back' }[state.view];
+      const back = { player: '#btn-player-back', detail: '#btn-back', releases: '#releases-back', sample: '#am-back' }[state.view];
       if (back) { event.preventDefault(); $(back).click(); }
       return;
     }
@@ -2112,7 +2141,7 @@ function init() {
     });
   });
 
-  initSourceDialog();
+  if (!window.anyDomains) initSourceDialog();
   $('#releases-open').onclick = () => loadReleases();
   $('#releases-refresh').onclick = () => loadReleases();
   $('#releases-more').onclick = () => loadReleases(false);
@@ -2174,7 +2203,8 @@ function init() {
     if (results.some(result => result.status === 'rejected')) toast('Dati locali non disponibili');
     if (state.view === 'home' && homeRequest === 0) loadHome();
     else if (state.view === 'watchlist') renderWatchlist();
+    window.anyMine?.libraryLoaded();
   });
 }
 
-init();
+if (!document.documentElement.classList.contains('anymine')) init();

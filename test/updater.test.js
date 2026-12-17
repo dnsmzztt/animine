@@ -13,7 +13,7 @@ const asset = { version: '0.6.0', url: 'https://example.test/never-sent' };
 const current = '0.5.0';
 
 test('impedisce di sostituire l’app se contiene la libreria personalizzata', t => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'animine-installer-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'anymine-installer-'));
   const old = process.env.ANIMINE_DATA_DIR;
   t.after(() => {
     if (old === undefined) delete process.env.ANIMINE_DATA_DIR;
@@ -21,8 +21,8 @@ test('impedisce di sostituire l’app se contiene la libreria personalizzata', t
     fs.rmSync(root, { force: true, recursive: true });
   });
   const mac = process.platform === 'darwin';
-  const dir = path.join(root, mac ? 'AniMine.app' : 'AniMine');
-  const executable = path.join(dir, mac ? 'Contents/MacOS/AniMine' : 'AniMine.exe');
+  const dir = path.join(root, mac ? 'AnyMine.app' : 'AnyMine');
+  const executable = path.join(dir, mac ? 'Contents/MacOS/AnyMine' : 'AnyMine.exe');
   const library = path.join(dir, 'library');
   fs.mkdirSync(library, { recursive: true });
   process.env.ANIMINE_DATA_DIR = library;
@@ -109,11 +109,11 @@ test('se l’avvio dell’installazione fallisce, si può riprovare senza scaric
 });
 
 test('dopo un avvio riuscito rimuove solo le copie di aggiornamento vecchie', t => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'animine-stages-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'anymine-stages-'));
   t.after(() => fs.rmSync(root, { force: true, recursive: true }));
   const mac = process.platform === 'darwin';
-  const dir = path.join(root, mac ? 'AniMine.app' : 'AniMine');
-  const executable = path.join(dir, mac ? 'Contents/MacOS/AniMine' : 'AniMine.exe');
+  const dir = path.join(root, mac ? 'AnyMine.app' : 'AnyMine');
+  const executable = path.join(dir, mac ? 'Contents/MacOS/AnyMine' : 'AnyMine.exe');
   fs.mkdirSync(path.dirname(executable), { recursive: true });
   const now = Date.now();
   const make = (name, ageMinutes) => {
@@ -122,17 +122,19 @@ test('dopo un avvio riuscito rimuove solo le copie di aggiornamento vecchie', t 
     const time = new Date(now - ageMinutes * 60000);
     fs.utimesSync(stage, time, time);
   };
+  make('.anymine-update-Old123', 120);
   make('.animine-update-Old123', 120);
-  make('.animine-update-New123', 5);
-  make('.animine-update-toolong1', 120);
+  make('.anymine-update-New123', 5);
+  make('.anymine-update-toolong1', 120);
   make('Downloads', 120);
-  fs.symlinkSync(path.join(root, 'Downloads'), path.join(root, '.animine-update-Link12'));
-  const link = path.join(root, '.animine-update-Link12');
+  fs.symlinkSync(path.join(root, 'Downloads'), path.join(root, '.anymine-update-Link12'));
+  const link = path.join(root, '.anymine-update-Link12');
   const time = new Date(now - 120 * 60000);
   fs.lutimesSync(link, time, time);
   cleanupStages(executable, now);
   assert.deepEqual(fs.readdirSync(root).sort(),
-    ['.animine-update-Link12', '.animine-update-New123', '.animine-update-toolong1', 'Downloads', path.basename(dir)].sort());
+    ['.animine-update-Old123', '.anymine-update-Link12', '.anymine-update-New123',
+      '.anymine-update-toolong1', 'Downloads', path.basename(dir)].sort());
 });
 
 test('il controllo riprende dopo un errore di rete e non scarica se la versione è già aggiornata', async () => {
@@ -147,7 +149,7 @@ test('il controllo riprende dopo un errore di rete e non scarica se la versione 
   assert.equal((await updater.download()).phase, 'current');
 });
 
-test('solo la pagina principale di AniMine può chiedere aggiornamenti al processo desktop', () => {
+test('solo la pagina principale di AnyMine può chiedere aggiornamenti al processo desktop', () => {
   const origin = 'http://127.0.0.1:18787';
   const app = Object.assign(new EventEmitter(), { getVersion: () => current });
   const frame = { url: origin + '/' };

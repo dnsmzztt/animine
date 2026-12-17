@@ -25,7 +25,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 
-/** Una WebView a schermo intero sull'interfaccia di AniMine, servita dal server dentro l'app. */
+/** Una WebView a schermo intero sull'interfaccia di AnyMine, servita dal server dentro l'app. */
 public class MainActivity extends Activity {
     private WebView web;
     private FrameLayout root;
@@ -77,7 +77,7 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(new Bridge(), "aniMineAndroid");
         web.setWebViewClient(new Client());
         web.setWebChromeClient(new Chrome());
-        web.loadDataWithBaseURL(null, page("Avvio di AniMine…"), "text/html", "UTF-8", null);
+        web.loadDataWithBaseURL(null, page("Avvio di AnyMine…"), "text/html", "UTF-8", null);
         // Android 13+: il tasto e il gesto Indietro arrivano qui (onBackPressed non viene più chiamato
         // nelle versioni recenti); la pagina decide se tornare indietro di un passo o uscire.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -92,7 +92,7 @@ public class MainActivity extends Activity {
                 if (isFinishing()) return;
                 if (ready) web.loadUrl(node.baseUrl() + "/__start?t=" + node.token);
                 else web.loadDataWithBaseURL(null, page(node.failure() != null ? node.failure()
-                    : "AniMine non si è avviato in tempo. Chiudi e riapri l'app." + node.logTail()), "text/html", "UTF-8", null);
+                    : "AnyMine non si è avviato in tempo. Chiudi e riapri l'app." + node.logTail()), "text/html", "UTF-8", null);
             });
         }, "animine-wait").start();
     }

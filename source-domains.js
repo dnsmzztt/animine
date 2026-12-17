@@ -1,98 +1,300 @@
 'use strict';
 
-const defaults = { unity: 'https://animeunity.cv', saturn: 'https://www.animesaturn.net' };
+const dns = require('node:dns');
+const net = require('node:net');
+const bundled = require('./source-pools.json');
+const manifestURL = 'https://raw.githubusercontent.com/dnsmzztt/anymine/main/source-pools.json';
 const directory = 'https://www.animesaturn.me/';
-const paths = { unity: '/api/top-anime', saturn: '/rss/episodes' };
-const hosts = { unity: /^(?:www\.)?animeunity\.[a-z]{2,24}$/, saturn: /^(?:www\.)?(?:animesaturn|animemars)\.[a-z]{2,24}$/ };
-const probeOptions = { maxRedirects: 0, timeout: 4000 };
+const paths = { unity: '/api/top-anime', saturn: '/rss/episodes', eurostreaming: '/', altadefinizione: '/' };
+const hosts = {
+  unity: /^(?:www\.)?animeunity\.[a-z]{2,24}$/,
+  saturn: /^(?:www\.)?(?:animesaturn|animemars)\.[a-z]{2,24}$/,
+  eurostreaming: /^(?:www\.)?(?:evrstrmng\.lat|(?:eurostream|eurostreaming)\.[a-z]{2,24})$/,
+  altadefinizione: /^(?:www\.)?altadefinizionex?\.[a-z]{2,24}$/,
+};
+const sources = Object.keys(paths);
+const maxOrigins = 6;
+const probeOptions = { maxRedirects: 0, timeout: 3500, maxBytes: 2 * 1024 * 1024 };
+const redirectStatuses = new Set([301, 302, 303, 307, 308]);
 
-function providerOrigin(source, value) {
-  const url = new URL(value);
-  if (url.protocol !== 'https:' || url.username || url.password || url.port || !hosts[source]?.test(url.hostname)) {
-    throw new Error('Inserisci un dominio HTTPS della fonte selezionata.');
-  }
-  return url.origin;
+// Filtra gli indirizzi nella lookup usata dal socket stesso. Non risolvere due volte.
+const privateIPs = new net.BlockList();
+for (const [ip, bits] of [
+  ['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16],
+  ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.0.2.0', 24], ['192.88.99.0', 24], ['192.168.0.0', 16],
+  ['198.18.0.0', 15], ['198.51.100.0', 24], ['203.0.113.0', 24], ['224.0.0.0', 3],
+]) privateIPs.addSubnet(ip, bits);
+const globalIPv6 = new net.BlockList();
+globalIPv6.addSubnet('2000::', 3, 'ipv6');
+for (const [ip, bits] of [['2001::', 23], ['2001:db8::', 32], ['2002::', 16], ['3fff::', 20]]) {
+  privateIPs.addSubnet(ip, bits, 'ipv6');
 }
 
-function isCatalog(source, response) {
-  if (response.status !== 200) return false;
-  if (source === 'saturn') return /<rss\b/i.test(response.text) && /<channel>/i.test(response.text) && /<item>[\s\S]*?\/episode\//i.test(response.text);
+function publicLookup(host, options, callback) {
+  dns.lookup(host, { ...options, all: true }, (error, addresses) => {
+    if (error) return callback(error);
+    const safe = addresses.filter(({ address, family }) => family === 4 ? !privateIPs.check(address) :
+      family === 6 && globalIPv6.check(address, 'ipv6') && !privateIPs.check(address, 'ipv6'));
+    if (!safe.length) return callback(new Error('Indirizzo di rete non pubblico.'));
+    if (options.all) return callback(null, safe);
+    callback(null, safe[0].address, safe[0].family);
+  });
+}
+
+function providerOrigin(source, value, redirect = false) {
+  const invalid = 'Inserisci un dominio HTTPS della fonte selezionata.';
+  if (typeof value !== 'string' || value.length > 512 || !/^https:\/\//i.test(value)) throw new Error(invalid);
+  let u;
+  try { u = new URL(value); } catch { throw new Error(invalid); }
+  if (u.protocol !== 'https:' || u.username || u.password || u.port || !hosts[source]?.test(u.hostname) ||
+      /\.(?:localhost|local|lan|home|internal|onion|arpa|corp|localdomain)$/.test(u.hostname) ||
+      (!redirect && (u.pathname !== '/' || u.search || u.hash))) throw new Error(invalid);
+  return u.origin;
+}
+
+function readPool(source, values) {
+  if (!Array.isArray(values) || values.length > maxOrigins) throw new Error('Elenco non valido.');
+  return [...new Set(values.map(value => providerOrigin(source, value)))];
+}
+
+function parseManifest(data) {
+  if (!data || typeof data !== 'object' || Object.keys(data).length !== sources.length) throw new Error('Elenco non valido.');
+  return Object.fromEntries(sources.map(key => [key, readPool(key, data[key])]));
+}
+const basePools = parseManifest(bundled);
+const defaults = Object.fromEntries(sources.map(key => [key, basePools[key][0] || null]));
+
+const { htmlCatalog } = require('./catalog-parser');
+
+function catalogInfo(source, response, origin) {
+  if (response.status !== 200 || typeof response.text !== 'string') return null;
+  if (paths[source] === '/') return htmlCatalog(source, response.text, origin);
+  if (source === 'saturn') {
+    const item = response.text.search(/<item>/i);
+    return item >= 0 && /<rss\b/i.test(response.text) && /<channel>/i.test(response.text)
+      && /\/episode\//i.test(response.text.slice(item)) ? {} : null;
+  }
   try {
     const rows = JSON.parse(response.text).data;
-    return Array.isArray(rows) && rows.some(anime => anime.id && anime.slug && anime.title && Array.isArray(anime.variants));
-  } catch { return false; }
+    return Array.isArray(rows) && rows.some(anime => anime.id && anime.slug && anime.title && Array.isArray(anime.variants)) ? {} : null;
+  } catch { return null; }
 }
 
-function createDomainRegistry(read, saved, persist) {
+function httpReason(status) {
+  if ([401, 403, 451].includes(status)) return 'Accesso negato · HTTP ' + status;
+  if (status === 429) return 'Troppe richieste · HTTP 429';
+  return Number.isInteger(status) && status >= 400 && status < 600
+    ? 'Errore HTTP ' + status : 'Catalogo non riconosciuto';
+}
+
+function networkReason(error) {
+  if (['ENOTFOUND', 'EAI_AGAIN'].includes(error?.code)) return 'Dominio non raggiungibile';
+  if (['ABORT_ERR', 'ETIMEDOUT'].includes(error?.code)) return 'Tempo di attesa scaduto';
+  return 'Connessione non riuscita';
+}
+
+function createDomainRegistry(read, saved = {}, persist = () => {}) {
   const state = {};
+  const lists = {};
+  const catalogs = new Map();
   const pending = new Map();
-  for (const [source, fallback] of Object.entries(defaults)) {
-    let origin = fallback;
-    try { origin = providerOrigin(source, saved?.[source]); } catch { /* Vecchia configurazione o primo avvio. */ }
-    state[source] = { origin, checkedAt: 0, ok: null };
+  let refreshing;
+  let refreshedAt = 0;
+
+  function rebuild(source) {
+    const entry = state[source];
+    const { manual, remote } = lists[source];
+    const urls = new Set([entry.origin, ...manual, ...remote, ...basePools[source]]);
+    for (const row of entry.pool) if (!urls.has(row.origin)) catalogs.delete(row.origin);
+    entry.pool = [...urls].filter(Boolean).map(origin => ({
+      checkedAt: 0, ok: null, ...entry.pool.find(row => row.origin === origin), origin, manual: manual.includes(origin),
+    }));
   }
 
-  async function probe(source, initial) {
+  for (const source of sources) {
+    const list = lists[source] = { manual: [], remote: [] };
+    for (const key of ['manual', 'remote']) {
+      try { list[key] = readPool(source, saved?.pools?.[source]?.[key]); } catch { /* Formato precedente. */ }
+    }
+    // Per le fonti HTML un indirizzo nuovo è solo un candidato finché non vediamo il catalogo.
+    let origin = paths[source] === '/' ? null : defaults[source];
+    if (saved?.[source]) {
+      try {
+        origin = providerOrigin(source, saved[source]);
+        // L'anteprima precedente salvava automaticamente il vecchio dominio.
+        if (source === 'eurostreaming' && origin === 'https://eurostream.beauty' && !list.manual.includes(origin)) {
+          origin = null;
+        }
+        if (origin && !saved.pools?.[source] && !basePools[source].includes(origin)) list.manual.push(origin);
+      } catch { /* Indirizzo precedente non compatibile. */ }
+    }
+    state[source] = { origin, checkedAt: 0, ok: null, pool: [] };
+    rebuild(source);
+  }
+
+  function save(source, origin, list = lists[source]) {
+    const entry = state[source];
+    if (origin === entry.origin && list === lists[source]) return;
+    persist(source, origin, list);
+    lists[source] = list;
+    entry.origin = origin;
+    rebuild(source);
+  }
+
+  async function probe(source, initial, signal) {
     let origin = initial;
     const seen = new Set();
-    while (seen.size < 4 && !seen.has(origin)) {
+    const options = { ...probeOptions, signal };
+    if (paths[source] === '/') Object.assign(options, { source, timeout: 7500 });
+    while (!signal.aborted && seen.size < 4 && !seen.has(origin)) {
       seen.add(origin);
-      const response = await read(origin + paths[source], probeOptions);
-      if (isCatalog(source, response)) return origin;
-      const move = response.status >= 300 && response.status < 400 ? response : await read(origin + '/', probeOptions);
-      if (move.status < 300 || move.status >= 400 || !move.headers.location) break;
-      origin = providerOrigin(source, new URL(move.headers.location, origin));
+      const response = await read(origin + paths[source], options);
+      const catalog = catalogInfo(source, response, origin);
+      if (catalog) return { origin, ...catalog };
+      if ([401, 403, 429, 451].includes(response.status)) return { reason: httpReason(response.status) };
+      const move = redirectStatuses.has(response.status) || paths[source] === '/' ? response : await read(origin + '/', options);
+      if (!redirectStatuses.has(move.status) || !move.headers?.location) return { reason: httpReason(response.status) };
+      try { origin = providerOrigin(source, new URL(move.headers.location, origin).href, true); }
+      catch { return { reason: 'Reindirizzamento non consentito' }; }
     }
-    throw new Error('Catalogo non riconosciuto.');
+    return { reason: signal.aborted ? 'Tempo di attesa scaduto' : 'Troppi reindirizzamenti' };
   }
 
-  async function verify(source, manual) {
-    const entry = state[source];
-    const candidates = new Set(manual ? [manual] : [entry.origin, defaults[source]]);
-    const attempted = new Set();
-    async function tryCandidates() {
-      for (const candidate of candidates) {
-        if (attempted.has(candidate)) continue;
-        attempted.add(candidate);
-        try { return await probe(source, candidate); } catch { /* Prova il riferimento successivo. */ }
+  async function verify(source, manual, full) {
+    const entry = state[source], list = lists[source];
+    const signal = AbortSignal.timeout(9000);
+    const options = manual ? [manual] : entry.pool.map(row => row.origin);
+    const results = new Map();
+    async function attempt() {
+      let first = null;
+      for (const candidate of options) {
+        if (signal.aborted) break;
+        if (results.has(candidate)) continue;
+        let result;
+        try { result = await probe(source, candidate, signal); }
+        catch (error) { result = { reason: networkReason(error) }; }
+        const { origin, reason, items } = result;
+        results.set(candidate, { ok: Boolean(origin), reason, items });
+        if (origin) {
+          results.set(origin, { ok: true, items });
+          first ||= origin;
+          // La navigazione richiede solo il primo catalogo funzionante. Un
+          // controllo esplicito aggiorna anche le alternative entro il limite.
+          if (!full) break;
+        }
       }
+      return first;
     }
-    let origin = await tryCandidates();
-    if (!origin && !manual && source === 'saturn') {
+    let origin = await attempt();
+    if (!origin && !manual && source === 'saturn' && !signal.aborted) {
       try {
-        const page = await read(directory, probeOptions);
+        const page = await read(directory, { ...probeOptions, signal });
         if (page.status === 200) {
-          for (const match of page.text.matchAll(/<a\b[^>]*\bhref=["'](https:\/\/[^"'\s]+)["']/gi)) {
-            try { candidates.add(providerOrigin(source, match[1])); } catch { /* Link esterno al catalogo. */ }
-            if (candidates.size >= 8) break;
+          for (const match of page.text.matchAll(/<a\b[^>]{0,1024}\bhref=["'](https:\/\/[^"'\s]+)["']/gi)) {
+            try { options.push(providerOrigin(source, match[1])); } catch { /* Link esterno al catalogo. */ }
+            if (options.length >= 8) break;
           }
         }
       } catch { /* Elenco temporaneamente irraggiungibile. */ }
-      origin = await tryCandidates();
+      origin = await attempt();
     }
-    if (origin && origin !== entry.origin) {
-      persist(source, origin);
-      entry.origin = origin;
+    if (!origin && manual) {
+      catalogs.delete(manual);
+      const reason = results.get(manual)?.reason;
+      const row = entry.pool.find(item => item.origin === manual);
+      if (row) Object.assign(row, { checkedAt: Date.now(), ok: false, reason });
+      if (entry.origin === manual) Object.assign(entry, { checkedAt: Date.now(), ok: false });
+      throw new Error('Il dominio indicato non ha restituito il catalogo della fonte.' + (reason ? ' ' + reason + '.' : ''));
     }
-    if (!manual || origin) Object.assign(entry, { checkedAt: Date.now(), ok: Boolean(origin) });
-    if (manual && !origin) throw new Error('Il dominio indicato non ha restituito il catalogo della fonte.');
+    if (origin) {
+      let next = list;
+      if (manual && !list.manual.includes(origin) && !basePools[source].includes(origin) && !list.remote.includes(origin)) {
+        if (list.manual.length >= maxOrigins) throw new Error('Puoi salvare fino a sei indirizzi personali per fonte.');
+        next = { ...list, manual: [origin, ...list.manual] };
+      }
+      save(source, origin, next);
+    }
+    const now = Date.now();
+    for (const row of entry.pool) {
+      const result = results.get(row.origin);
+      if (!result) continue;
+      if (result.items) catalogs.set(row.origin, result.items);
+      else catalogs.delete(row.origin);
+      Object.assign(row, { checkedAt: now, ok: result.ok, reason: result.reason });
+    }
+    Object.assign(entry, { checkedAt: now, ok: Boolean(origin) });
     return { ...entry };
   }
 
-  async function check(source, { force = false, candidate } = {}) {
-    if (!Object.hasOwn(defaults, source)) throw new Error('Fonte sconosciuta.');
-    const manual = candidate ? providerOrigin(source, candidate) : null;
+  // Serializza le modifiche personali, condividendo solo i controlli equivalenti.
+  async function schedule(source, work, share = false) {
+    if (!sources.includes(source)) throw new Error('Fonte sconosciuta.');
     while (pending.has(source)) {
-      const result = await pending.get(source).catch(() => null);
-      if (!manual && result) return result;
+      const previous = pending.get(source);
+      if (share && (previous.share === share || previous.share === 'all')) return previous.task;
+      await previous.task.catch(() => {});
     }
-    const entry = state[source];
-    if (!force && !manual && Date.now() - entry.checkedAt < (entry.ok ? 3600000 : 60000)) return { ...entry };
-    const task = verify(source, manual).finally(() => pending.delete(source));
-    pending.set(source, task);
+    const task = Promise.resolve().then(work).finally(() => pending.delete(source));
+    pending.set(source, { task, share });
     return task;
   }
-  return { state, check };
+
+  async function check(source, { force = false, candidate } = {}) {
+    if (!sources.includes(source)) throw new Error('Fonte sconosciuta.');
+    const manual = candidate === undefined || candidate === '' ? null : providerOrigin(source, candidate);
+    const entry = state[source];
+    if (!force && !manual && Date.now() - entry.checkedAt < (entry.ok ? 3600000 : 60000)) return { ...entry };
+    return schedule(source, () => verify(source, manual, force), manual ? false : force ? 'all' : 'first');
+  }
+
+  async function catalog(source) {
+    if (source !== 'eurostreaming' && source !== 'altadefinizione') throw new Error('Fonte non valida.');
+    // Condivide il controllo già in corso all'avvio senza ripetere il GET.
+    const { origin, ok, checkedAt } = await check(source);
+    const rows = (ok && catalogs.get(origin)) || [];
+    const items = source === 'eurostreaming' ? rows.filter(item => item.type === 'tv') : rows;
+    return { source, items, ok: items.length > 0, checkedAt };
+  }
+
+  function remove(source, candidate) {
+    return schedule(source, () => {
+      const removed = providerOrigin(source, candidate);
+      const entry = state[source], list = lists[source];
+      if (!list.manual.includes(removed)) throw new Error('Puoi rimuovere soltanto gli indirizzi aggiunti manualmente.');
+      const active = removed === entry.origin;
+      const next = entry.pool.filter(row => row.origin !== removed);
+      const selected = next.find(row => row.ok) || (paths[source] === '/' ? null : next[0]);
+      save(source, active ? selected?.origin || null : entry.origin,
+        { ...list, manual: list.manual.filter(origin => origin !== removed) });
+      if (active) Object.assign(entry, { ok: selected?.ok ?? null, checkedAt: selected?.checkedAt ?? 0 });
+      return { ...entry };
+    });
+  }
+
+  async function syncManifest() {
+    try {
+      const response = await read(manifestURL, { maxRedirects: 0, maxBytes: 16384, timeout: 3000 });
+      if (response.status !== 200 || Buffer.byteLength(response.text) > 16384) return;
+      const data = parseManifest(JSON.parse(response.text));
+      await Promise.all(sources.map(key => schedule(key, () => {
+        const list = lists[key];
+        const remote = data[key].filter(url => !basePools[key].includes(url));
+        if (JSON.stringify(list.remote) === JSON.stringify(remote)) return false;
+        save(key, state[key].origin, { ...list, remote });
+        return true;
+      }).then(changed => changed ? check(key, { force: true }) : null)));
+    } catch { /* La lista pubblica può non esistere ancora. Usa l'ultima copia valida. */ }
+  }
+
+  function refresh() {
+    if (refreshing) return refreshing;
+    if (Date.now() - refreshedAt < 60000) return Promise.resolve(state);
+    // Il download dell'elenco non ritarda l'avvio dei controlli locali.
+    refreshing = Promise.allSettled([...sources.map(source => check(source, { force: true })), syncManifest()])
+      .then(() => { refreshedAt = Date.now(); return state; }).finally(() => { refreshing = null; });
+    return refreshing;
+  }
+  return { state, check, remove, refresh, catalog, get refreshing() { return Boolean(refreshing); } };
 }
 
-module.exports = { createDomainRegistry, defaults };
+module.exports = { createDomainRegistry, defaults, providerOrigin, publicLookup };

@@ -1,12 +1,24 @@
 'use strict';
 
 const { app, BrowserWindow, dialog, ipcMain, Menu } = require('electron');
+const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { productName, anyminePreview = false } = require('../package.json');
 
 const windows = process.platform === 'win32';
-const updatesEnabled = app.isPackaged && (windows || process.platform === 'darwin');
-app.setName('AniMine');
+const port = anyminePreview ? 18788 : 18787;
+const updatesEnabled = !anyminePreview && app.isPackaged && (windows || process.platform === 'darwin');
+app.setName(productName);
+// Mantieni la stessa origine e lo stesso profilo delle installazioni AniMine.
+// La copia di prova usa invece una cartella separata e una porta dedicata.
+if (!anyminePreview && !app.commandLine.hasSwitch('user-data-dir')) {
+  const legacy = path.join(app.getPath('appData'), 'AniMine');
+  if (fs.existsSync(legacy)) {
+    app.setPath('userData', legacy);
+    app.setPath('sessionData', legacy);
+  }
+}
 if (windows) app.setAppUserModelId('it.animine.desktop');
 let mainWindow;
 let server;
@@ -45,12 +57,15 @@ async function openLibrary() {
     });
     return result.canceled ? null : result.filePaths[0] || null;
   });
+  const { createCatalogClient } = require('./catalog-client');
+  const catalogClient = createCatalogClient(require('electron').session);
+  require('../sources').configureCatalog(catalogClient);
   server = require('../server');
   await new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen(18787, '127.0.0.1', resolve);
+    server.listen(port, '127.0.0.1', resolve);
   });
-  const origin = 'http://127.0.0.1:18787';
+  const origin = 'http://127.0.0.1:' + port;
   if (process.platform === 'darwin') {
     Menu.setApplicationMenu(Menu.buildFromTemplate([
       { role: 'appMenu' },
@@ -61,7 +76,7 @@ async function openLibrary() {
     ]));
   }
   mainWindow = new BrowserWindow({
-    title: 'AniMine', width: 1340, height: 850, minWidth: 360, minHeight: 320,
+    title: productName, width: 1340, height: 850, minWidth: 360, minHeight: 320,
     show: false, backgroundColor: windowBackground,
     ...(windows && {
       titleBarStyle: 'hidden', roundedCorners: true, frame: false, thickFrame: true,
@@ -69,10 +84,11 @@ async function openLibrary() {
       autoHideMenuBar: true, icon: path.join(__dirname, 'AniMine.ico'),
     }),
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false,
-      additionalArguments: updatesEnabled ? ['--animine-updates'] : [],
+      additionalArguments: ['--anymine-catalog', ...(updatesEnabled ? ['--animine-updates'] : [])],
       preload: path.join(__dirname, 'preload.js') },
   });
   if (updatesEnabled) require('./updater').attachUpdater({ app, ipcMain, win: mainWindow, origin });
+  require('./online-player').attachOnline(mainWindow, origin, require('../sources'), catalogClient);
   if (windows11) syncWindowCorners(mainWindow);
   mainWindow.once('ready-to-show', () => mainWindow.show());
   if (windows) mainWindow.removeMenu();
@@ -85,13 +101,12 @@ async function openLibrary() {
     event.preventDefault();
     if (closing) return;
     closing = true;
-    const flush = mainWindow.webContents.executeJavaScript(
-      'typeof saveProgress === "function" && saveProgress(state.player)'
-    ).catch(() => {});
+    const saves = ['window.anyPlayer?.close()', 'typeof saveProgress === "function" && saveProgress(state.player)'];
+    const flush = Promise.allSettled(saves.map(code => mainWindow.webContents.executeJavaScript(code)));
     Promise.race([flush, new Promise(resolve => setTimeout(resolve, 2000))])
       .finally(() => mainWindow.destroy());
   });
-  await mainWindow.loadURL(origin);
+  await mainWindow.loadURL(anyminePreview ? origin + '/?preview=anymine' : origin);
   if (updatesEnabled) {
     const installer = require('./update-installer');
     installer.confirmStartup(app.getVersion());
@@ -99,19 +114,23 @@ async function openLibrary() {
   }
 }
 
-if (app.requestSingleInstanceLock()) {
+async function start() {
+  const seed = anyminePreview ? require('./preview-profile')(app) : null;
+  if (!app.requestSingleInstanceLock()) return app.quit();
   app.on('second-instance', () => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
     if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.focus();
   });
-  app.whenReady().then(openLibrary).catch(error => {
-    dialog.showErrorBox('Avvio di AniMine', error.code === 'EADDRINUSE'
-      ? 'La porta locale 18787 è occupata. Chiudi il programma che la usa e riapri AniMine.'
-      : error.message);
-    app.quit();
-  });
   app.on('window-all-closed', () => { server?.close(); app.quit(); });
-} else {
-  app.quit();
+  await app.whenReady();
+  seed?.();
+  await openLibrary();
 }
+
+start().catch(error => {
+  dialog.showErrorBox('Avvio di ' + productName, error.code === 'EADDRINUSE'
+    ? `La porta locale ${port} è occupata. Chiudi il programma che la usa e riapri ${productName}.`
+    : error.message);
+  app.quit();
+});

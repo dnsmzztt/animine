@@ -2,6 +2,16 @@
 
 const { contextBridge, ipcRenderer } = require('electron');
 
+if (process.isMainFrame && process.argv.includes('--anymine-catalog')) {
+  contextBridge.exposeInMainWorld('anyViewer', {
+    details: item => ipcRenderer.invoke('viewer:details', item),
+    play: selection => ipcRenderer.invoke('viewer:play', selection),
+    stop: () => ipcRenderer.invoke('viewer:stop'),
+    resize: bounds => ipcRenderer.send('viewer:resize', bounds),
+    listen: callback => { ipcRenderer.on('viewer:state', (_event, data) => callback(data)); },
+  });
+}
+
 if (process.isMainFrame && process.argv.includes('--animine-updates')) {
   contextBridge.exposeInMainWorld('aniMineUpdates', {
     status: () => ipcRenderer.invoke('updates:status'),

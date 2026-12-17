@@ -4,9 +4,9 @@ param(
   [Parameter(Mandatory)][int]$ParentPid
 )
 $ErrorActionPreference = 'Stop'
-$newApp = Join-Path $Stage 'AniMine'
+$newApp = Join-Path $Stage 'AnyMine'
 $previous = Join-Path $Stage 'previous'
-$exe = Join-Path $AppDir 'AniMine.exe'
+$exe = Join-Path $AppDir 'AnyMine.exe'
 $stageName = [IO.Path]::GetFileName($Stage)
 $started = Join-Path $Stage 'started'
 $proceed = Join-Path $Stage 'proceed'
@@ -39,10 +39,10 @@ function Remove-ReplacedFiles([IO.DirectoryInfo]$Old, [string]$Replacement) {
   if ($Old.GetFileSystemInfos().Length -eq 0) { $Old.Delete() }
 }
 
-if ($Stage -ne $PSScriptRoot -or $stageName -notmatch '^\.animine-update-[a-zA-Z0-9]{6}$' -or
+if ($Stage -ne $PSScriptRoot -or $stageName -notmatch '^\.anymine-update-[a-zA-Z0-9]{6}$' -or
     [IO.Path]::GetDirectoryName($Stage) -ne [IO.Path]::GetDirectoryName($AppDir) -or
     ![IO.File]::Exists($exe) -or (Test-Path -LiteralPath $previous)) { exit 1 }
-$version = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $newApp 'AniMine.exe')).ProductVersion
+$version = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $newApp 'AnyMine.exe')).ProductVersion
 $parent = [Diagnostics.Process]::GetProcessById($ParentPid)
 $null = $parent.Handle
 [IO.File]::WriteAllText((Join-Path $Stage 'armed'), '')
@@ -90,7 +90,7 @@ try {
     $message += "Trovi la versione precedente in $location."
   }
   Add-Type -AssemblyName System.Windows.Forms
-  [void][Windows.Forms.MessageBox]::Show($message, 'AniMine')
+  [void][Windows.Forms.MessageBox]::Show($message, 'AnyMine')
   exit 1
 }
 

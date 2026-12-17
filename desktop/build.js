@@ -6,12 +6,11 @@ const { execFileSync } = require('node:child_process');
 const root = path.resolve(__dirname, '..');
 const { NtExecutable, NtExecutableResource, Data, Resource } = require('resedit');
 const { productName, version } = require('../package.json');
-const output = path.join(root, 'dist', 'AniMine');
-const bundle = path.join(output, 'resources', 'app');
+const copyApp = require('./copy-app');
+const output = path.join(root, 'dist', productName);
 
-function buildWindows(runtime) {
-  fs.mkdirSync(bundle, { recursive: true });
-  fs.cpSync(runtime, output, {
+function prepareWindows(runtime, target) {
+  fs.cpSync(runtime, target, {
     recursive: true,
     filter: file => !['electron.exe', 'default_app.asar'].includes(path.basename(file)),
   });
@@ -35,12 +34,23 @@ function buildWindows(runtime) {
     info.outputToResourceEntries(resources.entries);
   }
   resources.outputResource(exe);
-  fs.writeFileSync(path.join(output, 'AniMine.exe'), Buffer.from(exe.generate()));
-  require('./copy-app')(bundle, ['desktop/AniMine.ico', 'desktop/prepare-windows.ps1', 'desktop/install-windows.ps1']);
-  const executable = path.join(output, 'AniMine.exe');
-  if (process.platform === 'win32') execFileSync('powershell.exe', [
-    '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'refresh-icon.ps1'), executable,
-  ], { windowsHide: true });
+  fs.writeFileSync(path.join(target, productName + '.exe'), Buffer.from(exe.generate()));
+  copyApp(path.join(target, 'resources', 'app'),
+    ['desktop/AniMine.ico', 'desktop/prepare-windows.ps1', 'desktop/install-windows.ps1']);
+}
+
+function buildWindows(runtime) {
+  copyApp.buildInStage(output, target => prepareWindows(runtime, target));
+  const executable = path.join(output, productName + '.exe');
+  if (process.platform === 'win32') {
+    try {
+      execFileSync('powershell.exe', [
+        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'refresh-icon.ps1'), executable,
+      ], { windowsHide: true });
+    } catch {
+      console.warn('Pacchetto creato. Windows non ha aggiornato la cache delle icone.');
+    }
+  }
   console.log(executable);
 }
 

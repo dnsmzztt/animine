@@ -3,19 +3,19 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { productName, version } = require('../package.json');
+const { version, productName } = require('../package.json');
 const copyApp = require('./copy-app');
 
 if (process.platform !== 'darwin') throw new Error('Esegui la build macOS su un Mac.');
 
 const root = path.resolve(__dirname, '..');
-const dist = path.join(root, 'dist');
-const bundleId = 'it.animine.desktop';
+const preview = process.argv.includes('--preview');
+const dist = path.join(root, 'dist', preview ? 'preview' : '');
+const bundleId = preview ? 'it.anymine.preview' : 'it.animine.desktop';
 // Architettura: quella del Mac in uso, oppure --arch=arm64 / --arch=x64 per l'altra
 // (il runtime Electron dell'altra architettura si scarica a parte, come per Windows).
 const arch = (process.argv.find(arg => arg.startsWith('--arch=')) || '').slice(7) || process.arch;
 if (!['arm64', 'x64'].includes(arch)) throw new Error('Architettura non valida: ' + arch);
-let stage, app, resources, frameworks;
 
 function configureBundle(bundle, oldName, name, id, extra = {}) {
   const contents = path.join(bundle, 'Contents');
@@ -32,7 +32,7 @@ function configureBundle(bundle, oldName, name, id, extra = {}) {
   }
 }
 
-function buildIcon() {
+function buildIcon(stage, resources) {
   const iconset = path.join(stage, productName + '.iconset');
   fs.mkdirSync(iconset);
   for (const size of [16, 32, 128, 256, 512]) {
@@ -52,13 +52,9 @@ function sign(file, { deep = false } = {}) {
   execFileSync('codesign', ['--force', ...(deep ? ['--deep'] : []), '--sign', '-', file], { stdio: 'pipe' });
 }
 
-function build(runtime, output) {
-fs.mkdirSync(path.dirname(output), { recursive: true });
-stage = fs.mkdtempSync(path.join(dist, '.build-mac-'));
-app = path.join(stage, productName + '.app');
-resources = path.join(app, 'Contents', 'Resources');
-frameworks = path.join(app, 'Contents', 'Frameworks');
-try {
+function prepareMac(runtime, app, stage) {
+  const resources = path.join(app, 'Contents', 'Resources');
+  const frameworks = path.join(app, 'Contents', 'Frameworks');
   execFileSync('ditto', [runtime, app]);
   configureBundle(app, 'Electron', productName, bundleId, {
     CFBundleIconFile: productName + '.icns',
@@ -67,8 +63,9 @@ try {
   fs.unlinkSync(path.join(resources, 'default_app.asar'));
   fs.unlinkSync(path.join(resources, 'electron.icns'));
   execFileSync('plutil', ['-remove', 'ElectronAsarIntegrity', path.join(app, 'Contents', 'Info.plist')]);
-  buildIcon();
-  copyApp(path.join(resources, 'app'), ['desktop/install-mac.sh']);
+  buildIcon(stage, resources);
+  const bundle = path.join(resources, 'app');
+  copyApp(bundle, [preview ? 'desktop/preview-profile.js' : 'desktop/install-mac.sh'], preview);
   for (const license of ['LICENSE', 'LICENSES.chromium.html']) {
     fs.copyFileSync(path.join(runtime, '..', license), path.join(resources, license));
   }
@@ -88,12 +85,11 @@ try {
   }
   sign(app);
   execFileSync('codesign', ['--verify', '--deep', '--strict', app]);
-  if (fs.existsSync(output)) fs.renameSync(output, path.join(stage, 'previous.app'));
-  fs.renameSync(app, output);
-  console.log(output);
-} finally {
-  fs.rmSync(stage, { recursive: true, force: true });
 }
+
+function build(runtime, output) {
+  copyApp.buildInStage(output, (app, stage) => prepareMac(runtime, app, stage));
+  console.log(output);
 }
 
 async function main() {

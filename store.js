@@ -204,7 +204,7 @@ function exportBackup() {
 
 // Unisce un backup senza perdere dati: tiene il progresso più recente di ogni episodio.
 function importBackup(backup) {
-  if (backup?.kind !== BACKUP_KIND || backup.version !== 1) throw new Error('Il file non è un backup di AniMine.');
+  if (backup?.kind !== BACKUP_KIND || backup.version !== 1) throw new Error('Il file non è un backup di AnyMine.');
   const progress = readProgress();
   let progressCount = 0;
   if (backup.progress && typeof backup.progress === 'object' && !Array.isArray(backup.progress)) {
@@ -240,9 +240,11 @@ module.exports = {
     try { return loadJson(path.join(DATA_DIR, 'domains.json'), {}); }
     catch { return {}; }
   },
-  setDomain(source, origin) {
+  setDomain(source, origin, pool) {
     const file = path.join(DATA_DIR, 'domains.json');
     const domains = { ...module.exports.getDomains(), [source]: origin };
+    // Mantiene gli indirizzi attivi nel formato usato dalle versioni precedenti.
+    if (pool) domains.pools = { ...domains.pools, [source]: pool };
     saveJson(file, domains);
   },
   getWatchlist,

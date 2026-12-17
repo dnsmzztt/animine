@@ -7,9 +7,11 @@ const { URL } = require('url');
 const sources = require('./sources');
 const store = require('./store');
 const { createDownloadService } = require('./downloads/service');
+const metadata = require('./package.json');
 
 const PORT = process.env.PORT || 8787;
 const PUBLIC = path.join(__dirname, 'public');
+const desktopCatalog = () => metadata.anymineDesktop === true && process.env.ANIMINE_BUILD === 'desktop';
 
 // Desktop e Android impostano ANIMINE_BUILD e la cartella dei download; la versione web scarica
 // solo se chi avvia il server indica ANIMINE_DOWNLOADS_DIR.
@@ -28,6 +30,8 @@ const MIME = {
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
   '.webp': 'image/webp',
 };
 
@@ -41,10 +45,13 @@ function sendJson(res, code, obj) {
   res.end(body);
 }
 
-async function readBody(req) {
+async function readBody(req, max = Infinity) {
   let data = '';
   req.setEncoding('utf8');
-  for await (const chunk of req) data += chunk;
+  for await (const chunk of req) {
+    data += chunk;
+    if (data.length > max) throw Object.assign(new Error('Richiesta troppo grande.'), { statusCode: 400 });
+  }
   try {
     const body = JSON.parse(data);
     if (body && typeof body === 'object' && !Array.isArray(body)) return body;
@@ -66,7 +73,7 @@ function validProgress(body) {
     (next === undefined || next === null || (typeof next === 'string' && next.length <= 24));
 }
 
-// Le operazioni che cancellano o sostituiscono dati accettano solo richieste dalla pagina di AniMine.
+// Le operazioni che cancellano o sostituiscono dati accettano solo richieste dalla pagina di AnyMine.
 function sameOrigin(req, url) {
   return req.headers.origin === url.origin && req.headers['content-type'] === 'application/json';
 }
@@ -80,13 +87,30 @@ const server = http.createServer(async (req, res) => {
     // ---------------- API ----------------
     if (route === '/api/capabilities' && req.method === 'GET') return sendJson(res, 200, downloads.capabilities);
     if (await downloads.handle(req, res, url, { sendJson, readBody, sameOrigin })) return;
+    if (desktopCatalog() && route === '/api/preview-browse' && req.method === 'GET') {
+      const { source, q, type, section, page = '1' } = Object.fromEntries(url.searchParams);
+      if (!sources.browse) return sendJson(res, 503, { error: 'Catalogo non disponibile.' });
+      if (!/^\d{1,4}$/.test(page)) return sendJson(res, 400, { error: 'Numero di pagina non valido.' });
+      return sendJson(res, 200, await sources.browse({ source, q, type, section, page: Number(page) }));
+    }
+    if (desktopCatalog() && route === '/api/preview-catalog' && req.method === 'GET') {
+      const source = url.searchParams.get('source');
+      if (source !== 'eurostreaming' && source !== 'altadefinizione') {
+        return sendJson(res, 400, { error: 'Fonte non valida.' });
+      }
+      const catalog = await sources.domains.catalog(source);
+      return sendJson(res, 200, catalog);
+    }
     if (route === '/api/domains' && req.method === 'GET') return sendJson(res, 200, sources.domains.state);
     if (route === '/api/domains' && req.method === 'POST') {
       if (req.headers.origin !== url.origin || req.headers['content-type'] !== 'application/json') {
-        return sendJson(res, 403, { error: 'Verifica disponibile da AniMine.' });
+        return sendJson(res, 403, { error: 'Verifica disponibile da AnyMine.' });
       }
-      const { source, candidate } = await readBody(req);
+      const { source, candidate, action = 'check' } = await readBody(req, 2048);
       try {
+        if (action === 'refresh') return sendJson(res, 200, await sources.domains.refresh());
+        if (action === 'remove') return sendJson(res, 200, await sources.domains.remove(source, candidate));
+        if (action !== 'check') return sendJson(res, 400, { error: 'Azione non riconosciuta.' });
         const status = await sources.domains.check(source, { candidate, force: true });
         return sendJson(res, 200, status);
       } catch (error) { return sendJson(res, 400, { error: error.message }); }
@@ -268,7 +292,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (route === '/api/progress/clear-all' && req.method === 'POST') {
-      if (!sameOrigin(req, url)) return sendJson(res, 403, { error: 'Operazione disponibile da AniMine.' });
+      if (!sameOrigin(req, url)) return sendJson(res, 403, { error: 'Operazione disponibile da AnyMine.' });
       return sendJson(res, 200, { progress: store.clearAllProgress() });
     }
 
@@ -289,14 +313,14 @@ const server = http.createServer(async (req, res) => {
       const body = JSON.stringify(store.exportBackup(), null, 1);
       res.writeHead(200, {
         'Content-Type': 'application/json; charset=utf-8',
-        'Content-Disposition': `attachment; filename="animine-backup-${new Date().toISOString().slice(0, 10)}.json"`,
+        'Content-Disposition': `attachment; filename="anymine-backup-${new Date().toISOString().slice(0, 10)}.json"`,
         'Cache-Control': 'no-store',
       });
       return res.end(body);
     }
 
     if (route === '/api/backup' && req.method === 'POST') {
-      if (!sameOrigin(req, url)) return sendJson(res, 403, { error: 'Importazione disponibile da AniMine.' });
+      if (!sameOrigin(req, url)) return sendJson(res, 403, { error: 'Importazione disponibile da AnyMine.' });
       try { return sendJson(res, 200, store.importBackup(await readBody(req))); }
       catch (error) { return sendJson(res, error.statusCode || 400, { error: error.message }); }
     }
@@ -311,6 +335,13 @@ const server = http.createServer(async (req, res) => {
     }
     if (fs.existsSync(fullPath) && fs.statSync(fullPath).isFile()) {
       const ext = path.extname(fullPath).toLowerCase();
+      if (desktopCatalog() && fullPath === path.join(PUBLIC, 'index.html')) {
+        const html = fs.readFileSync(fullPath, 'utf8');
+        // Nelle build distribuite la pagina è già pronta. Solo il checkout usa il generatore.
+        const page = html.includes('<html lang="it">') ? require('./desktop/copy-app').desktopHtml(html) : html;
+        res.writeHead(200, { 'Content-Type': MIME[ext], 'Cache-Control': 'no-store' });
+        return res.end(page);
+      }
       res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
       return fs.createReadStream(fullPath).pipe(res);
     }
@@ -322,8 +353,18 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+if (desktopCatalog()) {
+  server.on('listening', () => {
+    const refresh = () => sources.domains.refresh().catch(() => {});
+    refresh();
+    const timer = setInterval(refresh, 4 * 60 * 60 * 1000);
+    timer.unref();
+    server.once('close', () => clearInterval(timer));
+  });
+}
+
 if (require.main === module) {
-  server.listen(PORT, () => console.log(`AniMine in ascolto su http://localhost:${PORT}`));
+  server.listen(PORT, () => console.log(`AnyMine in ascolto su http://localhost:${PORT}`));
 }
 
 module.exports = server;

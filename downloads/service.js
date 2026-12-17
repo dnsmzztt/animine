@@ -127,7 +127,7 @@ function createDownloadService({ sources, dataDir, folder, build }) {
     }
     if (req.method !== 'POST') return false;
     if (!sameOrigin(req, url)) {
-      sendJson(res, 403, { error: 'Operazione disponibile da AniMine.' });
+      sendJson(res, 403, { error: 'Operazione disponibile da AnyMine.' });
       return true;
     }
     const body = await readBody(req);

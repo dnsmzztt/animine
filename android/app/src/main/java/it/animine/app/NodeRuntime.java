@@ -17,7 +17,7 @@ import java.net.URL;
 import java.security.SecureRandom;
 
 /**
- * Il server di AniMine (lo stesso del desktop) gira dentro l'app, con Node per Android.
+ * Il server di AnyMine (lo stesso del desktop) gira dentro l'app, con Node per Android.
  * Node si può avviare una sola volta per processo: l'istanza resta viva finché vive l'app.
  */
 public final class NodeRuntime {
@@ -158,7 +158,7 @@ public final class NodeRuntime {
                     args.add(configFile.getAbsolutePath());
                 }
                 int code = startNode(log.getAbsolutePath(), args.toArray(new String[0]));
-                failure = "Il motore di AniMine si è fermato (codice " + code + ")." + logTail();
+                failure = "Il motore di AnyMine si è fermato (codice " + code + ")." + logTail();
             } catch (Throwable error) {
                 Log.e(TAG, "Avvio di Node non riuscito", error);
                 failure = "Avvio non riuscito: " + error.getMessage();

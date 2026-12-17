@@ -21,20 +21,20 @@
     const { phase, current, version, error } = next;
     const hasUpdate = ['available', 'downloading', 'ready', 'installing'].includes(phase);
     trigger.classList.toggle('has-update', hasUpdate);
-    trigger.title = hasUpdate ? 'Aggiorna AniMine alla versione ' + version : 'Aggiornamenti di AniMine';
+    trigger.title = hasUpdate ? 'Aggiorna AnyMine alla versione ' + version : 'Aggiornamenti di AnyMine';
     trigger.setAttribute('aria-label', trigger.title);
-    document.querySelector('#update-version').textContent = current ? 'AniMine ' + current : 'AniMine';
+    document.querySelector('#update-version').textContent = current ? 'AnyMine ' + current : 'AnyMine';
 
     const [text, label, command] = {
-      idle: ['Cerca una nuova versione di AniMine.', 'Controlla', 'check'],
+      idle: ['Cerca una nuova versione di AnyMine.', 'Controlla', 'check'],
       checking: ['Ricerca di aggiornamenti…'],
       current: ['Hai già la versione più recente.', 'Controlla di nuovo', 'check'],
-      available: [`È disponibile AniMine ${version}. Puoi scaricarla ora e scegliere quando riavviare l’app.`, 'Scarica', 'download'],
+      available: [`È disponibile AnyMine ${version}. Puoi scaricarla ora e scegliere quando riavviare l’app.`, 'Scarica', 'download'],
       downloading: [next.progress === 100 ? 'Verifica del pacchetto in corso…' :
-        `Download di AniMine ${version} in corso. Puoi chiudere questo pannello.`],
-      ready: [error ? `${error} Il pacchetto scaricato è ancora pronto: puoi riprovare senza scaricarlo di nuovo.`
-        : `AniMine ${version} è pronta. L’app si chiuderà e si riaprirà dopo l’installazione.`, 'Installa e riavvia', 'install'],
-      installing: [`Installazione di AniMine ${version} in corso…`],
+        `Download di AnyMine ${version} in corso. Puoi chiudere questo pannello.`],
+      ready: [error ? `${error} Puoi riprovare senza scaricare di nuovo il pacchetto.`
+        : `AnyMine ${version} è pronta. L’app si chiuderà e si riaprirà dopo l’installazione.`, 'Installa e riavvia', 'install'],
+      installing: [`Installazione di AnyMine ${version} in corso…`],
       error: [error || 'Aggiornamento non riuscito. Riprova tra poco.', 'Riprova', 'check'],
     }[phase];
     message.dataset.phase = phase;

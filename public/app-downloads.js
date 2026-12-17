@@ -139,17 +139,27 @@ function localStream(animeKey, ep) {
 // Mentre si guarda in streaming la coda si ferma, per non togliere banda alla riproduzione.
 // Lo stato è unico per tutta la pagina: cambiando episodio non partono richieste opposte in disordine.
 let streamPing = null;
+let onlineStreaming = false;
+
+// Il lettore esterno di Film e Serie TV non usa state.player. Mantieni la stessa
+// pausa durante i cambi di fonte e lasciala attiva se c'è ancora un anime online.
+function setOnlineStreamingPause(active) {
+  if (onlineStreaming === active) return;
+  onlineStreaming = active;
+  if (active) startStreamingPause();
+  else if (!state.player || state.player.local) stopStreamingPause();
+}
 
 function startStreamingPause() {
   if (!downloadsEnabled()) return;
   const ping = () => postJson('/api/downloads/streaming', { active: true }).catch(() => {});
-  if (!streamPing) streamPing = setInterval(() => (state.player ? ping() : stopStreamingPause()), 60000);
+  if (!streamPing) streamPing = setInterval(() => (state.player || onlineStreaming ? ping() : stopStreamingPause()), 60000);
   ping();
 }
 
 // Al cambio di episodio (switching) la pausa resta: decide il player successivo.
 function stopStreamingPause(switching = false) {
-  if (!streamPing || switching) return;
+  if (!streamPing || switching || onlineStreaming) return;
   clearInterval(streamPing);
   streamPing = null;
   postJson('/api/downloads/streaming', { active: false }).catch(() => {});
@@ -304,7 +314,7 @@ function renderStorage(data) {
   if (document.activeElement !== select) select.value = value;
   const notice = !data.folderAvailable ? 'La cartella dei download non è raggiungibile. Ricollega il disco o scegli un’altra cartella.'
     : !navigator.onLine ? 'Sei offline: puoi guardare gli episodi scaricati.'
-    : data.pausedForStreaming ? 'I download sono in pausa mentre guardi un episodio in streaming.' : '';
+    : data.pausedForStreaming ? 'I download sono in pausa durante la visione in streaming.' : '';
   $('#downloads-notice').textContent = notice;
 }
 
@@ -497,6 +507,7 @@ async function initDownloads() {
   $('#nav-downloads').hidden = !enabled;
   document.documentElement.classList.toggle('has-downloads', enabled);
   if (!enabled) return;
+  if (onlineStreaming) startStreamingPause();
   $('#downloads-choose').hidden = !(downloads.caps.downloads.chooseFolder && (window.aniMineDesktop || window.aniMineAndroid));
   $('#downloads-choose').onclick = chooseDownloadFolder;
   $('#downloads-clean').onclick = event => openCleanupMenu(event.currentTarget);

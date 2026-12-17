@@ -3,13 +3,13 @@
 const fs = require('node:fs/promises');
 const { createHash } = require('node:crypto');
 
-const repo = 'dnsmzztt/animine';
+const repo = 'dnsmzztt/anymine';
 const latest = `https://api.github.com/repos/${repo}/releases/latest`;
 const downloads = `https://github.com/${repo}/releases/download`;
 const assetHosts = new Set([
   'release-assets.githubusercontent.com', 'objects.githubusercontent.com', 'github-releases.githubusercontent.com',
 ]);
-const headers = { 'User-Agent': 'AniMine-Updater', 'Accept-Encoding': 'identity' };
+const headers = { 'User-Agent': 'AnyMine-Updater', 'Accept-Encoding': 'identity' };
 const invalidRelease = 'I dati della nuova versione non sono validi. Riprova più tardi.';
 const invalidFile = 'Il pacchetto non corrisponde alla release. Ripeti il download.';
 const maxSize = 512 * 1024 * 1024;
@@ -33,8 +33,8 @@ function newer(version, current) {
 
 function validate({ version, name, size, digest, url }) {
   parts(version);
-  if (typeof name !== 'string' || !name.startsWith(`AniMine-${version}-`) ||
-      !/^(?:Windows|macOS)-(?:arm64|x64)\.zip$/.test(name.slice(`AniMine-${version}-`.length)) ||
+  if (typeof name !== 'string' || !name.startsWith(`AnyMine-${version}-`) ||
+      !/^(?:Windows|macOS)-(?:arm64|x64)\.zip$/.test(name.slice(`AnyMine-${version}-`.length)) ||
       url !== `${downloads}/v${version}/${name}` ||
       !Number.isSafeInteger(size) || size <= 0 || size > maxSize ||
       typeof digest !== 'string' || !/^sha256:[a-f0-9]{64}$/.test(digest)) {
@@ -70,7 +70,7 @@ async function findUpdate(current, platform = process.platform, arch = process.a
       typeof release.tag_name !== 'string' || !release.tag_name.startsWith('v')) throw new UpdateError(invalidRelease);
   const version = release.tag_name.slice(1);
   if (!newer(version, current)) return null;
-  const name = `AniMine-${version}-${system}-${arch}.zip`;
+  const name = `AnyMine-${version}-${system}-${arch}.zip`;
   const file = Array.isArray(release.assets) && release.assets.find(asset => asset?.name === name);
   if (!file || file.state !== 'uploaded') {
     throw new UpdateError('La nuova versione non è ancora disponibile per questo dispositivo.');

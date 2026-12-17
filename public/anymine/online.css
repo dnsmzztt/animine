@@ -1,0 +1,44 @@
+#am-card-dialog { width: min(760px, calc(100vw - 32px)); }
+#am-card-dialog #am-card-close { height: 36px; width: 36px; cursor: pointer; }
+#am-card-dialog .am-card-tools { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 9px; }
+#am-card-dialog .am-card-tools button, #am-card-dialog #am-watch button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 42px;
+  padding: 10px 14px; cursor: pointer; font-size: 14px; border-radius: 12px;
+}
+#am-card-dialog .am-card-tools button { flex: 1 0 auto; width: auto; background: #ffffff09; border: 1px solid #ffffff20; color: #eeebfc; }
+#am-card-dialog .am-card-tools button[hidden] { display: none; }
+#am-card-dialog .am-card-tools button:hover { background-color: #ffffff18; }
+#am-card-dialog .btn .ico { margin-right: 0; }
+#am-card-dialog #am-watch p { color: #c2c6d9; margin: 13px 0; font-size: 13px; }
+#am-episode-picker { display: grid; grid-template-columns: 158px minmax(0,1fr); gap: 9px; margin-top: 20px; }
+#am-card-dialog .am-picker { width: 100%; background-color: #202538; border-radius: 11px; }
+#am-card-dialog .am-picker:hover { background-color: #2b3146; }
+#am-online-player {
+  background: #080a13; color: white; border: 0; inset: var(--chrome-height,0px) 0 0;
+  width: 100%; height: calc(100dvh - var(--chrome-height,0px)); margin: 0; padding: 0;
+  max-width: none; max-height: none; overflow: hidden;
+}
+#am-online-player[open] { display: grid; grid-template-rows: auto minmax(0,1fr); }
+#am-online-player::backdrop { background: #080a13; }
+#am-online-player header { display: flex; padding: 14px var(--gutter); gap: 16px; align-items: center; background: #101320; }
+#am-online-player header div { flex: 1; min-width: 0; }
+#am-online-player :is(small,h2) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+#am-online-player h2 { font-size: clamp(14px, 1.65vw, 21px); margin: 4px 0 0; }
+#am-online-player small { color: var(--tint); font-size: 13px; }
+#am-online-player button { display: inline-flex; flex: none; gap: 8px; justify-content: center; align-items: center;
+  font: 600 14px/1.2 -apple-system, system-ui, sans-serif; color: white; background: #282c41;
+  cursor: pointer; min-width: 44px; height: 44px; padding: 0 16px; border-radius: 12px; border: 0; }
+#am-online-player #am-exit { padding: 0; }
+#am-online-player button:hover { background: #373b54; }
+#am-online-player [hidden] { display: none; }
+#am-stage { min-width: 0; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+#am-stage p { max-width: 42ch; padding: 15px; line-height: 1.55; text-align: center; }
+@media (max-width: 710px) {
+  #am-episode-picker { grid-template-columns: minmax(0,1fr); }
+  #am-card-dialog .am-card-body { width: 100%; }
+}
+@media (max-width: 520px) {
+  #am-online-player header { gap: 9px; padding: 10px; }
+  #am-online-player #am-switch { font-size: 12px; padding-inline: 10px; }
+  #am-switch .ico { display: none; }
+}

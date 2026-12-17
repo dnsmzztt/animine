@@ -87,6 +87,7 @@ function renderHistory() {
   empty.classList.toggle('hidden', sections.length > 0);
   empty.textContent = Object.keys(state.progress).length
     ? 'Nessuna serie corrisponde alla ricerca.' : 'Gli episodi che guardi compariranno qui.';
+  window.anyMine?.history(historyView);
 }
 
 function historyRow(row) {
@@ -172,9 +173,9 @@ function initHistory() {
   }
   const more = $('#history-more');
   more.onclick = () => showMenu($('#history-menu'), more, [
-    ['file-export', 'Esporta backup', exportBackup],
-    ['file-import', 'Importa backup', () => $('#backup-file').click()],
-    ['trash', 'Cancella cronologia', clearHistory, true],
+    ['file-export', window.anyMine ? 'Esporta backup anime' : 'Esporta backup', exportBackup],
+    ['file-import', window.anyMine ? 'Importa backup anime' : 'Importa backup', () => $('#backup-file').click()],
+    ['trash', window.anyMine ? 'Cancella cronologia anime' : 'Cancella cronologia', clearHistory, true],
   ]);
   $('#backup-file').onchange = event => {
     const [file] = event.target.files;
@@ -190,7 +191,7 @@ function initHistory() {
 function exportBackup() {
   const link = document.createElement('a');
   link.href = '/api/backup';
-  link.download = 'animine-backup-' + new Date().toISOString().slice(0, 10) + '.json';
+  link.download = 'anymine-backup-' + new Date().toISOString().slice(0, 10) + '.json';
   document.body.append(link);
   link.click();
   link.remove();
@@ -200,7 +201,7 @@ async function importBackup(file) {
   if (file.size > 20 * 1024 * 1024) return toast('Il file è troppo grande per essere un backup');
   let data;
   try { data = JSON.parse(await file.text()); }
-  catch { return toast('Il file non è un backup di AniMine'); }
+  catch { return toast('Il file non è un backup di AnyMine'); }
   let result;
   try {
     const response = await fetch('/api/backup', { method: 'POST', headers: { 'Content-Type': 'application/json' },

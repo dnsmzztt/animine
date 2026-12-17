@@ -92,6 +92,16 @@ test('parsePlaylist sceglie la qualità più alta e rifiuta i byte range', () =>
   assert.match(local, /s00001\.ts\n#EXT-X-ENDLIST/);
 });
 
+test('il controllo HLS legge il contenuto in chiaro anche se il primo byte cifrato sembra HTML', () => {
+  const bytes = Buffer.alloc(1024, 0x3c);
+  const encrypted = { key: KEY, iv: Buffer.alloc(16), decryptBlock: () => Buffer.from([0x47]) };
+  assert.equal(hls.validSegment(bytes, encrypted), true);
+  assert.equal(hls.validSegment(bytes), false);
+  assert.equal(hls.validSegment(bytes, { ts: false }), false);
+  assert.equal(hls.validSegment(Buffer.alloc(1025), encrypted), false);
+  assert.equal(hls.validSegment(bytes, { ...encrypted, decryptBlock: () => Buffer.from([0x3c]) }), false);
+});
+
 test('scarica un episodio HLS cifrato e lo rende riproducibile dal disco', async () => {
   const root = tempDir();
   const dl = manager(root, fakeHttp(hlsRoutes(6)));
