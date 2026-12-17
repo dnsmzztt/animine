@@ -33,6 +33,16 @@ public class MainActivity extends Activity {
     private WebChromeClient.CustomViewCallback fullscreenCallback;
     private boolean askedNotifications;
     private boolean pendingService;
+    private volatile boolean localPage;
+    private boolean checkedUpdates;
+    private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable periodicCheck = new Runnable() {
+        @Override
+        public void run() {
+            Updater.get(MainActivity.this).check();
+            handler.postDelayed(this, 4 * 60 * 60 * 1000L);
+        }
+    };
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -84,6 +94,13 @@ public class MainActivity extends Activity {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                 android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::handleBack);
         }
+
+        // Lo stato degli aggiornamenti arriva alla pagina solo quando mostra l'interfaccia di AnyMine.
+        Updater.get(this).setListener(update -> runOnUiThread(() -> {
+            if (localPage && web != null) {
+                web.evaluateJavascript("window.__aniMineUpdateState && window.__aniMineUpdateState(" + update + ")", null);
+            }
+        }));
 
         NodeRuntime node = NodeRuntime.get(this);
         new Thread(() -> {
@@ -160,6 +177,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         web.onResume();
+        Updater.get(this).onResume();
         if (pendingService) {
             pendingService = false;
             try {
@@ -173,12 +191,40 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         // Node resta attivo nel processo (non si può riavviare): si chiude solo la WebView.
+        handler.removeCallbacks(periodicCheck);
+        Updater.get(this).setListener(null);
+        localPage = false;
         root.removeView(web);
         web.destroy();
         super.onDestroy();
     }
 
     private final class Client extends WebViewClient {
+        @Override
+        public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+            localPage = isLocal(Uri.parse(url));
+        }
+
+        @Override
+        public void onPageFinished(WebView view, String url) {
+            localPage = isLocal(Uri.parse(url));
+            // Primo controllo appena l'interfaccia è pronta, poi ogni 4 ore come sul computer.
+            if (localPage && !checkedUpdates) {
+                checkedUpdates = true;
+                handler.post(periodicCheck);
+            }
+        }
+
+        @Override
+        public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
+            localPage = isLocal(Uri.parse(url));
+        }
+
+        private boolean isLocal(Uri uri) {
+            NodeRuntime node = NodeRuntime.current();
+            return node != null && "http".equals(uri.getScheme()) && "127.0.0.1".equals(uri.getHost()) && uri.getPort() == node.port();
+        }
+
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
             Uri uri = request.getUrl();
@@ -227,7 +273,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Funzioni native per la pagina: solo dischi e stato dei download. */
+    /** Funzioni native per la pagina: dischi, stato dei download e aggiornamenti. */
     private final class Bridge {
         @JavascriptInterface
         public String storageVolumes() {
@@ -250,6 +296,26 @@ public class MainActivity extends Activity {
                     pendingService = true;
                 }
             });
+        }
+
+        @JavascriptInterface
+        public String updateStatus() {
+            return localPage ? Updater.get(MainActivity.this).status().toString() : "{}";
+        }
+
+        @JavascriptInterface
+        public String updateCheck() {
+            return localPage ? Updater.get(MainActivity.this).check().toString() : "{}";
+        }
+
+        @JavascriptInterface
+        public String updateDownload() {
+            return localPage ? Updater.get(MainActivity.this).download().toString() : "{}";
+        }
+
+        @JavascriptInterface
+        public String updateInstall() {
+            return localPage ? Updater.get(MainActivity.this).install(MainActivity.this).toString() : "{}";
         }
 
         @JavascriptInterface

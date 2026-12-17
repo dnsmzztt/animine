@@ -1,7 +1,20 @@
 'use strict';
 
 (() => {
-  const updates = window.aniMineUpdates;
+  // Sul computer il ponte arriva da Electron; nell'app Android dalle funzioni native della WebView.
+  const android = window.aniMineAndroid;
+  const native = command => async () => JSON.parse(android[command]());
+  const updates = window.aniMineUpdates || (android && typeof android.updateStatus === 'function' ? {
+    android: true,
+    status: native('updateStatus'),
+    check: native('updateCheck'),
+    download: native('updateDownload'),
+    install: native('updateInstall'),
+    onStatus(callback) {
+      window.__aniMineUpdateState = callback;
+      return () => { if (window.__aniMineUpdateState === callback) window.__aniMineUpdateState = null; };
+    },
+  } : null);
   if (!updates) return;
 
   const trigger = document.querySelector('#update-open');
@@ -33,7 +46,9 @@
       downloading: [next.progress === 100 ? 'Verifica del pacchetto in corso…' :
         `Download di AnyMine ${version} in corso. Puoi chiudere questo pannello.`],
       ready: [error ? `${error} Puoi riprovare senza scaricare di nuovo il pacchetto.`
-        : `AnyMine ${version} è pronta. L’app si chiuderà e si riaprirà dopo l’installazione.`, 'Installa e riavvia', 'install'],
+        : updates.android ? `AnyMine ${version} è pronta. Conferma l’installazione, poi riapri AnyMine.`
+          : `AnyMine ${version} è pronta. L’app si chiuderà e si riaprirà dopo l’installazione.`,
+        updates.android ? 'Installa' : 'Installa e riavvia', 'install'],
       installing: [`Installazione di AnyMine ${version} in corso…`],
       error: [error || 'Aggiornamento non riuscito. Riprova tra poco.', 'Riprova', 'check'],
     }[phase];
@@ -50,6 +65,9 @@
     action.disabled = !command;
     action.textContent = label || '';
     action.onclick = command ? () => request(command) : null;
+    // Il pulsante disattivato durante un'operazione perde il focus: con il telecomando o la tastiera
+    // il pannello deve restare usabile senza cercare di nuovo il pulsante.
+    if (dialog.open && !dialog.contains(document.activeElement)) (command ? action : close).focus({ preventScroll: true });
   }
 
   async function request(command) {
