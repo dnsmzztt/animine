@@ -53,15 +53,44 @@ function validDownload(item) {
     (item.status !== 'done' || ['hls', 'mp4'].includes(item.kind));
 }
 
-function catalogDownloadFor(item, season = 1, episode = 1) {
+// La chiave sul disco è immutabile. Per la scheda aggregata cerca anche le
+// copie salvate con il nome di una sola fonte, senza unire remake ambigui.
+function catalogMatches(item) {
   const key = catalogDownloadKey(item);
-  return key ? downloadFor(key, `${season}.${episode}`) : null;
+  if (!key) return [];
+  const cached = downloads.matches?.get(item);
+  if (cached) return cached;
+  const rows = [...downloads.byKey.values()].filter(row => isCatalogDownload(row) &&
+    (row.animeKey === key || window.anyCatalogItems.sameTitle(item, row.series)));
+  const years = new Set(rows.filter(row => row.series.year).map(row => String(row.series.year)));
+  const matches = years.size > 1 ? rows.filter(row => row.animeKey === key) : rows;
+  downloads.matches?.set(item, matches);
+  return matches;
+}
+
+function catalogDownloadFor(item, season = 1, episode = 1) {
+  const number = `${season}.${episode}`;
+  const key = catalogDownloadKey(item);
+  if (!key) return null;
+  return downloadFor(key, number) || catalogMatches(item).find(row => row.episode.number === number) || null;
 }
 
 function catalogDownloadsFor(item) {
+  const rows = new Map();
   const key = catalogDownloadKey(item);
-  return key ? [...downloads.byKey.values()].filter(row =>
-    row.animeKey === key && downloadState(row) === 'done').sort(compareEpisodes) : [];
+  for (const row of catalogMatches(item)) {
+    if (downloadState(row) !== 'done') continue;
+    if (row.animeKey === key || !rows.has(row.episode.number)) rows.set(row.episode.number, row);
+  }
+  return [...rows.values()].sort(compareEpisodes);
+}
+
+function downloadGroupKey(item) {
+  if (!isCatalogDownload(item)) return item.animeKey;
+  // Se l'anno è arrivato con la seconda scheda, preferisci la chiave completa.
+  const matches = catalogMatches(item.series);
+  const dated = matches.filter(row => row.series.year);
+  return (dated.length ? dated : matches).map(row => row.animeKey).sort()[0] || item.animeKey;
 }
 
 function downloadFor(animeKey, number) {
@@ -239,6 +268,7 @@ function applyDownloads(data) {
   data = { ...data, items: data.items.filter(validDownload) };
   downloads.data = data;
   downloads.byKey = new Map(data.items.map(item => [item.animeKey + ':' + item.episode.number, item]));
+  downloads.matches = new WeakMap();
   const active = data.items.filter(item => item.status === 'queued' || item.status === 'downloading').length;
   const nav = $('#nav-downloads');
   nav.classList.toggle('has-activity', active > 0);
@@ -333,8 +363,8 @@ function seriesFacts(rows) {
   return facts.join(' · ');
 }
 
-function seriesGroup(rows) {
-  const { series, animeKey } = rows[0];
+function seriesGroup(rows, animeKey = rows[0].animeKey) {
+  const { series } = rows.find(row => row.animeKey === animeKey) || rows[0];
   const card = document.createElement('article');
   card.className = 'card dl-series';
   card.dataset.animeKey = animeKey;
@@ -395,6 +425,14 @@ function renderDownloads() {
   empty.classList.toggle('hidden', data.items.length > 0);
   const signature = data.pausedForStreaming + '|' + data.items.map(item => `${item.id}:${downloadState(item)}`).join(',');
   const list = $('#downloads-list');
+  const groups = new Map();
+  const keys = new Map();
+  for (const item of [...data.items].sort((a, b) => b.createdAt - a.createdAt)) {
+    if (!keys.has(item.animeKey)) keys.set(item.animeKey, downloadGroupKey(item));
+    const key = keys.get(item.animeKey);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(item);
+  }
   if (signature === downloads.signature && list.children.length) {
     // Durante il download si aggiornano solo testi e barre, così il focus resta dov'è.
     for (const item of data.items) {
@@ -406,8 +444,8 @@ function renderDownloads() {
       row.querySelector('.dl-badge.ring')?.style.setProperty('--p', Math.round(item.progress * 100) + '%');
     }
     for (const card of list.querySelectorAll('.dl-series')) {
-      card.querySelector('.dl-series-facts').textContent =
-        seriesFacts(data.items.filter(item => item.animeKey === card.dataset.animeKey));
+      const rows = groups.get(card.dataset.animeKey);
+      if (rows) card.querySelector('.dl-series-facts').textContent = seriesFacts(rows);
     }
     return;
   }
@@ -415,12 +453,7 @@ function renderDownloads() {
   const focused = document.activeElement?.closest?.('[data-dl-id], .dl-series');
   const focusKey = focused?.dataset.dlId || focused?.dataset.animeKey;
   const focusClass = [...(document.activeElement?.classList || [])].find(name => name.startsWith('dl-'));
-  const groups = new Map();
-  for (const item of [...data.items].sort((a, b) => b.createdAt - a.createdAt)) {
-    if (!groups.has(item.animeKey)) groups.set(item.animeKey, []);
-    groups.get(item.animeKey).push(item);
-  }
-  list.replaceChildren(...[...groups.values()].map(rows => seriesGroup(rows.sort(compareEpisodes))));
+  list.replaceChildren(...[...groups].map(([key, rows]) => seriesGroup(rows.sort(compareEpisodes), key)));
   if (focusKey) {
     const scope = list.querySelector(`[data-dl-id="${CSS.escape(focusKey)}"]`) ||
       list.querySelector(`[data-anime-key="${CSS.escape(focusKey)}"]`);

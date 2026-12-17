@@ -2,10 +2,32 @@
 
 /* global $, api, esc, icon, state, renderWatchlist, renderHistory, favoriteLabel, showView, scrollContainer, liveSearch, toast */
 (() => {
-  const { sources, labels, valid, identity, byline, merge, combine } = window.anyCatalogItems;
+  const { sources, labels, valid, identity, lookupTitle, sameTitle, merge, combine } = window.anyCatalogItems;
   const catalog = new Map();
   const storageKey = 'anymine:preview:catalog-favorites:v1';
-  const description = item => [labels[item.type], item.year, byline(item)].filter(Boolean).join(' · ');
+  const favoriteItems = new WeakMap();
+  const description = item => [labels[item.type], item.year, item.runtime].filter(Boolean).join(' · ');
+  const preferred = () => window.anyDomains?.preferredSource() || 'eurostreaming';
+  const providerOrder = (type, list = Object.keys(sources)) => {
+    const first = preferred();
+    return type === 'film' ? ['altadefinizione'] :
+      [...list].sort((a, b) => Number(b === first) - Number(a === first));
+  };
+
+  function sourceBadges(item, filter, compact = false) {
+    const names = { ...sources, unity: 'AnimeUnity', saturn: 'AnimeSaturn' };
+    const ids = [...new Set(item.sources?.length ? item.sources : [item.source])]
+      .filter(id => Object.hasOwn(names, id) && (!filter || id === filter));
+    const visible = item.type === 'tv' ? providerOrder('tv', ids) : ids;
+    return (compact ? visible.slice(0, 1) : visible).map(id =>
+      '<span class="badge ' + id + '">' + names[id] + '</span>').join('');
+  }
+
+  function overlay(item, filter) {
+    const badges = sourceBadges(item, filter, true);
+    return badges ? '<span class="ep-overlay am-provider-overlay"><span class="card-badges">' +
+      badges + '</span></span>' : '';
+  }
 
   let saved = [];
   try {
@@ -14,12 +36,13 @@
   } catch { /* Nessun preferito salvato in questo profilo. */ }
 
   function entries(type, source) {
-    const groups = source ? [catalog.get(source) || []] : [...catalog.values()];
+    const order = type === 'tv' ? providerOrder(type) : Object.keys(sources);
+    const groups = (source ? [source] : order).map(id => catalog.get(id) || []);
     return combine(groups, type);
   }
 
   async function browse({ q = '', type = 'all', page = 1, section = 'latest', sources: requested, signal } = {}) {
-    const providers = (requested || Object.keys(sources)).filter(source => {
+    const providers = (requested || providerOrder(type)).filter(source => {
       if (!Object.hasOwn(sources, source)) return false;
       if (type === 'film') return source === 'altadefinizione';
       if (q) return true;
@@ -50,7 +73,10 @@
 
   function favorites() {
     const current = new Map(entries().map(item => [identity(item), item]));
-    return saved.map(item => current.has(identity(item)) ? merge([current.get(identity(item)), item])[0] : item);
+    return saved.map(item => {
+      const match = current.get(identity(item)) || [...current.values()].find(other => sameTitle(item, other));
+      return match ? merge([match, item])[0] : item;
+    });
   }
 
   function exportData() {
@@ -98,8 +124,8 @@
     const button = document.createElement('button');
     button.className = suggestion ? 'gq-item' : 'am-catalog-card';
     button.innerHTML = suggestion
-      ? `<div class="gq-meta"><div class="gq-title">${esc(item.title)}</div><div class="gq-sub">${esc(description(item))}</div></div>`
-      : `<strong>${esc(item.title)}</strong><small>${esc(description(item))}</small>`;
+      ? `<div class="gq-meta">${sourceBadges(item, sourceFilter, true)}<div class="gq-title">${esc(lookupTitle(item))}</div><div class="gq-sub">${esc(description(item))}</div></div>`
+      : `<strong>${esc(lookupTitle(item))}</strong><small>${esc(description(item))}</small>`;
     button.title = item.title;
     const art = cover(item, wide);
     if (item.rating && !suggestion) {
@@ -108,6 +134,7 @@
       badge.innerHTML = icon('star-filled') + esc(String(item.rating).replace('.', ','));
       art.append(badge);
     }
+    if (!suggestion) art.insertAdjacentHTML('beforeend', overlay(item, sourceFilter));
     button.prepend(art);
     button.dataset.amKey = identity(item);
     button.onclick = () => open(item, undefined, button, sourceFilter);
@@ -118,6 +145,7 @@
     favorite.type = 'button';
     favorite.className = 'am-heart';
     favorite.dataset.catalogFavorite = identity(item);
+    favoriteItems.set(favorite, item);
     favorite.setAttribute('aria-label', 'Preferiti · ' + item.title);
     reflectFavorite(favorite, isSaved(item));
     favorite.onclick = () => {
@@ -179,7 +207,7 @@
     backButton.onclick = back;
   }
 
-  const isSaved = item => saved.some(s => identity(s) === identity(item));
+  const isSaved = item => saved.some(s => sameTitle(s, item));
 
   function reflectFavorite(button, active) {
     button.setAttribute('aria-pressed', String(active));
@@ -188,16 +216,15 @@
   }
 
   function refreshFavorites() {
-    const keys = new Set(saved.map(identity));
     for (const button of document.querySelectorAll('[data-catalog-favorite]')) {
-      reflectFavorite(button, keys.has(button.dataset.catalogFavorite));
+      reflectFavorite(button, isSaved(favoriteItems.get(button)));
     }
     document.dispatchEvent(new CustomEvent('anymine:favorites-changed'));
     if (state.view === 'watchlist') renderWatchlist();
   }
 
   function toggle(item) {
-    const next = isSaved(item) ? saved.filter(s => identity(s) !== identity(item)) : [item, ...saved];
+    const next = isSaved(item) ? saved.filter(s => !sameTitle(s, item)) : [item, ...saved];
     try { localStorage.setItem(storageKey, JSON.stringify(next)); }
     catch { toast('Salvataggio non riuscito'); return isSaved(item); }
     saved = next;
@@ -216,7 +243,7 @@
     const wanted = new Set(genres.map(normalize));
     if (!wanted.size) return [];
     return entries(item.type, filter)
-      .filter(other => normalize(other.title) !== normalize(item.title))
+      .filter(other => normalize(lookupTitle(other)) !== normalize(lookupTitle(item)))
       .map(other => ({ other, shared: genresOf(other).filter(g => wanted.has(normalize(g))).length }))
       .filter(match => match.shared > 0)
       .sort((a, b) => b.shared - a.shared)
@@ -237,13 +264,28 @@
     heading.innerHTML = `
       ${poster ? `<img class="series-cover" referrerpolicy="no-referrer" src="${esc(poster)}" alt="">` : ''}
       <div class="series-heading-text">
-        <span class="series-source">${esc(byline(item))}</span>
-        <h1 id="am-card-name">${esc(item.title)}</h1>
+        <span class="series-source">${sourceBadges(item, detail.sourceFilter)}</span>
+        <h1 id="am-card-name">${esc(lookupTitle(item))}</h1>
         <p class="series-facts">${facts.join(' · ')}</p>
       </div>`;
     const image = heading.querySelector('img');
     if (image) image.onerror = () => image.remove();
-    const plot = String(meta.description || meta.plot || item.description || '').trim();
+    const plot = [meta.description, meta.plot, item.description]
+      .map(value => typeof value === 'string' ? value.trim() : '')
+      .find(value => value && !/^[\p{L}\s]+:\s*$/u.test(value)) || '';
+    const original = String(meta.originalTitle || item.originalTitle || '');
+    const credits = [
+      ['Titolo originale', original && original.toLocaleLowerCase('it') !== lookupTitle(item).toLocaleLowerCase('it') ? original : ''],
+      ['Regia', meta.directors || item.directors],
+      ['Ideazione', meta.creators || item.creators],
+      ['Paese', meta.country || item.country],
+      ['Cast', meta.cast || item.cast],
+    ].map(([label, names]) => {
+      const value = Array.isArray(names) ? names.slice(0, 8).join(', ') : names;
+      if (!value) return '';
+      return '<div' + (label === 'Cast' ? ' class="am-cast"' : '') + '><dt>' + label +
+        '</dt><dd>' + esc(value) + '</dd></div>';
+    }).join('');
     const present = genresOf(meta);
     const genres = present.length ? present : genresOf(item);
     const matches = relatedTitles(item, genres, detail.sourceFilter);
@@ -253,10 +295,11 @@
     if (matches.length) related.append(shelf('Titoli simili', matches, true, detail.sourceFilter));
     const about = root.querySelector('.series-about');
     const expanded = about.querySelector('[aria-expanded="true"]');
-    about.hidden = !plot && !genres.length;
+    about.hidden = !plot && !genres.length && !credits;
     about.innerHTML = `
-      ${plot ? '<h2>Trama</h2><p id="am-card-plot"></p>' : ''}
+      ${plot ? '<h2>Trama</h2><p id="am-card-plot"></p>' : '<h2>Informazioni</h2>'}
       ${plot.length > 300 ? '<button id="am-plot-more" class="action-btn" aria-controls="am-card-plot"></button>' : ''}
+      ${credits ? '<dl class="am-credits">' + credits + '</dl>' : ''}
       ${genres.length ? `<div class="series-genres">${genres.slice(0, 6).map(g => `<span>${esc(g)}</span>`).join('')}</div>` : ''}`;
     const text = about.querySelector('#am-card-plot');
     const more = about.querySelector('#am-plot-more');
@@ -335,12 +378,19 @@
     showView('catalog');
     backButton.focus({ preventScroll: true });
     window.anyOnline.prepare(root, item, requested, metadata => {
-      if (root.isConnected && metadata) information(root, item, metadata);
+      if (!root.isConnected || !metadata) return;
+      // Salva nei progressi anche i dati della scheda, senza cambiare la chiave
+      // (titolo e anno) con cui è stata aperta o conservare percorsi del player.
+      for (const key of ['description', 'runtime', 'rating', 'poster', 'backdrop', 'genres',
+        'originalTitle', 'country', 'directors', 'creators', 'cast']) {
+        if (metadata[key]) item[key] = metadata[key];
+      }
+      information(root, item, metadata);
     }, page.sourceFilter);
   }
 
   function open(item, requested, trigger = document.activeElement, sourceFilter) {
-    render({ item, requested, sourceFilter, from: remember(trigger) });
+    render({ item: { ...item }, requested, sourceFilter, from: remember(trigger) });
   }
 
   function back() {
@@ -423,6 +473,6 @@
     document.dispatchEvent(new CustomEvent('anymine:catalog'));
   }
 
-  window.anyCatalog = { refresh, entries, browse, search, card, shelf, favorites, exportData, importData, isSaved, toggle, open,
+  window.anyCatalog = { sourceBadges, overlay, providerOrder, refresh, entries, browse, search, card, shelf, favorites, exportData, importData, isSaved, toggle, open,
     back, currentType: () => detail?.item.type, returning: () => returning, loaded: () => catalog.size > 0 };
 })();

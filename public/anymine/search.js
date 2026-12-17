@@ -132,7 +132,7 @@
   }
 
   function sessionFor(q, root, box, source) {
-    const feeds = (source ? [source] : Object.keys(sources)).map(id => ({ id, page: 1, items: [] }));
+    const feeds = (source ? [source] : window.anyCatalog.providerOrder()).map(id => ({ id, page: 1, items: [] }));
     return { q, root, box, source, compact: !!box, feeds, count: 0, local: catalog.search(q, source), controller: new AbortController() };
   }
 

@@ -40,39 +40,53 @@ function positive(number) {
   return Number.isInteger(number) && number > 0 && number <= 9999;
 }
 
-// Leggi soltanto i dati JSON della lista delle stagioni. Il resto della pagina
-// può contenere testo arbitrario, incluse parentesi e virgolette nelle trame.
-function seasonsInData(data) {
-  const match = /"seasons"\s*:\s*(?=\[)/.exec(data);
-  if (!match) return [];
+// Leggi solo il valore JSON richiesto. Le parentesi nelle trame e nei nomi
+// dei personaggi non devono interrompere il riconoscimento del campo.
+function jsonField(data, pattern) {
+  const match = pattern.exec(data);
+  if (!match) return;
   const start = match.index + match[0].length;
+  const open = data[start], close = open === '[' ? ']' : '}';
   let depth = 0, quoted = false;
   for (let i = start; i < data.length; i++) {
     const char = data[i];
     if (quoted && char === '\\') { i++; continue; }
     if (char === '"') quoted = !quoted;
     if (quoted) continue;
-    if (char === '[') depth++;
-    if (char === ']' && --depth === 0) return JSON.parse(data.slice(start, i + 1));
+    if (char === open) depth++;
+    if (char === close && --depth === 0) {
+      try { return JSON.parse(data.slice(start, i + 1)); } catch { return; }
+    }
   }
-  return [];
 }
 
-function publicSeasons(html) {
+function publicDetails(html, path, type) {
+  const [, id, slug] = /^\/[^/]+\/(\d+)-([\w-]+)-streaming\.html$/i.exec(path) || [];
+  const kind = type === 'film' ? 'movie' : 'series';
+  const details = { item: {}, seasons: [] };
   for (const [, body] of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi)) {
     const call = body.trim().match(/^self\.__next_f\.push\(([\s\S]*)\);?$/);
     if (!call) continue;
     try {
       const payload = JSON.parse(call[1]);
       if (payload?.[0] !== 1 || typeof payload[1] !== 'string') continue;
-      const seasons = seasonsInData(payload[1]);
-      if (seasons.length) return seasons;
+      // La pagina contiene anche i suggerimenti e i dati di singoli episodi.
+      // Solo l'oggetto item della scheda richiesta è una fonte di metadati.
+      const item = jsonField(payload[1], /"item"\s*:\s*(?=\{)/);
+      if (item && Number.isSafeInteger(item.id) && String(item.id) === id && item.kind === kind && (!item.slug || item.slug === slug)) {
+        details.item = item;
+      }
+      if (type === 'tv' && !details.seasons.length) {
+        const seasons = jsonField(payload[1], /"seasons"\s*:\s*(?=\[)/);
+        if (Array.isArray(seasons)) details.seasons = seasons;
+      }
+      if (details.item.id && (type === 'film' || details.seasons.length)) break;
     } catch { /* Il menu delle puntate rimane disponibile anche con dati incompleti. */ }
   }
-  return [];
+  return details;
 }
 
-function altaDetails(page, html, target, type, context) {
+function altaDetails(page, seasons, target, type, context) {
   const movie = type === 'film';
   const player = [...page.matchAll(/<iframe\b[^<>]{1,2048}>/gi)].map(([tag]) => attributes(tag)).find(frame => {
     if (!/ - Player$/i.test(frame.title) || frame.srcdoc !== undefined) return false;
@@ -90,7 +104,7 @@ function altaDetails(page, html, target, type, context) {
     const title = typeof name === 'string' && plainText(name, 160);
     rows.set(key, { season, episode, title: title || 'Episodio ' + episode, target });
   }
-  for (const season of publicSeasons(html)) {
+  for (const season of seasons) {
     if (!Array.isArray(season?.episodes)) continue;
     for (const episode of season.episodes) add(season.number, episode?.number, episode?.title);
   }
@@ -138,23 +152,50 @@ function euroDetails(page, type) {
 
 // I dati della scheda e la disponibilità degli episodi sono indipendenti.
 // Le pagine possono avere una trama anche se il video non è disponibile.
-function titleMetadata(page, origin, source) {
+function titleMetadata(page, origin, source, item = {}) {
   const clean = (html, length = 2400) => plainText((html || '').replace(/<[^<>]*>/g, ' '), length);
   const out = {};
   if (source === 'altadefinizione') {
     const body = page.match(/<section\b[^>]*\bid=["']movie-details["'][^>]*>([\s\S]{1,95000}?)<\/section>/i)?.[1] || page;
-    const plot = body.match(/<div\b[^>]*class=["'][^"']*\bmovie_entry-plot\b[^"']*["'][^>]*>([\s\S]{1,8500}?)<\/div>/i)?.[1];
-    if (clean(plot)) out.description = clean(plot);
-    const year = body.match(/>\s*Anno\s*:?\s*<\/div>\s*<div\b[^>]*>\s*((?:18|19|20)\d{2})\s*</i)?.[1];
-    if (year) out.year = Number(year);
+    const text = (value, limit = 160) => {
+      if (typeof value !== 'string') return '';
+      const result = clean(value, limit);
+      return /^(?:\$[\w:]+|null|n[/.]?d\.?|n\/a|[-–—])$/i.test(result) ? '' : result;
+    };
+    // Il contenitore della trama può essere vuoto. Un minimo di un carattere
+    // ingloberebbe il tag di chiusura e la prima etichetta della scheda.
+    const plot = body.match(/<div\b[^>]*class=["'][^"']*\bmovie_entry-plot\b[^"']*["'][^>]*>([\s\S]{0,8500}?)<\/div>/i)?.[1];
+    const synopsis = [text(plot, 6000), text(item.plot, 6000)]
+      .filter(p => p && !/^(?:(?:anno|genere|regista|regia|cast|paese|titolo originale|trama)\s*:|trama non disponibile\.?$|stai cercando .*streaming)/i.test(p))
+      .sort((a, b) => b.length - a.length)[0];
+    if (synopsis) out.description = synopsis;
+    const fields = new Map();
+    for (const [, label, value] of body.matchAll(/>\s*(Anno|Genere|Regista|Regia|Cast|Paese|Titolo originale)\s*:?\s*<\/div>\s*<div\b[^>]*>([\s\S]{0,3600}?)<\/div>/gi)) {
+      const field = text(value, 2000);
+      if (field) fields.set(label.toLowerCase(), field);
+    }
+    const year = fields.get('anno') || item.year;
+    if (['string', 'number'].includes(typeof year) && /^(?:18|19|20)\d{2}$/.test(String(year))) out.year = Number(year);
+    const original = text(fields.get('titolo originale') || item.originalTitle);
+    if (original) out.originalTitle = original;
+    const countries = Array.isArray(item.productionCountries) ? item.productionCountries.map(c => text(c, 80)).filter(Boolean) : [];
+    const country = text(fields.get('paese') || item.country) || countries.slice(0, 6)
+      .map(c => /^United States(?: of America)?$/.test(c) ? 'Stati Uniti' : c).join(', ');
+    if (country) out.country = country;
+    function list(key, value, limit) {
+      const entries = Array.isArray(value) ? value : text(value, 2000).replace(/\s*\([^()]*\)/g, '').split(',');
+      const names = entries.map(name => text(name, 100)).filter(Boolean);
+      if (names.length) out[key] = [...new Set(names)].slice(0, limit);
+    }
+    list('genres', fields.get('genere') || item.genres, 8);
+    list('directors', fields.get('regista') || fields.get('regia') || item.director, 6);
+    list('cast', fields.get('cast') || item.cast, 12);
+    if (Array.isArray(item.creators)) list('creators', item.creators, 6);
     const score = body.match(/<span\b[^>]*class=["'][^"']*\bimdb\b[^"']*["'][^>]*>\s*([\d.,]+)\s*</i)?.[1];
     const rating = Number(score?.replace(',', '.'));
     if (rating > 0 && rating <= 10) out.rating = rating;
     const minutes = body.match(/<span\b[^>]*>\s*(\d{1,3})\s*min\s*<\/span>/i)?.[1];
     if (minutes) out.runtime = minutes + ' min';
-    const genres = body.match(/>\s*Genere\s*:?\s*<\/div>\s*<div\b[^>]*>([\s\S]{1,2400}?)<\/div>/i)?.[1];
-    const names = clean(genres, 220).split(',').map(g => g.trim()).filter(Boolean);
-    if (names.length) out.genres = [...new Set(names)].slice(0, 8);
     const poster = body.match(/<img\b[^<>]*class=["'][^"']*\bmovie_entry-poster\b[^"']*["'][^<>]*>/i)?.[0];
     const image = poster && posterURL(attributes(poster).src, origin);
     if (image) out.poster = image;
@@ -175,7 +216,9 @@ function titleMetadata(page, origin, source) {
     const full = clean(more?.split(/<a\b/i, 1)[0]);
     if (full.length >= 50) out.description = full;
     else if (paragraphs.length) out.description = paragraphs.join(' ').slice(0, 2400);
-    const year = intro.match(/\b(?:del|nel)\s+((?:19|20)\d{2})\b/i)?.[1];
+    // Un anno nella trama può essere solo l'ambientazione della storia.
+    const lead = clean(intro.split(/<span\b[^>]*display\s*:\s*none/i, 1)[0], 900);
+    const year = lead.match(/\b(?:serie|film|miniserie)(?: [a-zà-ÿ-]+){0,3} del ((?:19|20)\d{2})\b/i)?.[1];
     if (year) out.year = Number(year);
   }
   return out;
@@ -188,8 +231,9 @@ function parseTitle(source, html, origin, detailPath, type) {
   const visible = html.replace(/<!--[\s\S]*?(?:-->|$)|<(style|template|noscript|nav|footer|aside)\b[\s\S]*?(?:<\/\1\s*>|$)/gi, '');
   const page = visible.replace(/<script\b[\s\S]*?(?:<\/script\s*>|$)/gi, '');
   if (!canonicalMatches(page, source, origin, detailPath, type)) return { episodes: [], metadata: {} };
-  const context = { metadata: titleMetadata(page, origin, source) };
-  const rows = source === 'altadefinizione' ? altaDetails(page, visible, origin + detailPath, type, context)
+  const data = source === 'altadefinizione' ? publicDetails(visible, detailPath, type) : null;
+  const context = { metadata: titleMetadata(page, origin, source, data?.item) };
+  const rows = data ? altaDetails(page, data.seasons, origin + detailPath, type, context)
     : euroDetails(page, type);
   context.episodes = rows.sort((a, b) => a.season - b.season || a.episode - b.episode);
   return context;

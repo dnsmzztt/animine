@@ -122,8 +122,15 @@ function createCatalogClient(session) {
     if (request.method === 'GET') pending.add(entry);
     try {
       signal.throwIfAborted();
-      const response = await isolated.fetch(href, {
+      const getResponse = () => isolated.fetch(href, {
         ...request, credentials: 'omit', cache: 'no-store', redirect: 'manual', signal,
+      });
+      // Chromium può trovare una connessione riutilizzata già chiusa dalla
+      // fonte. Un solo secondo tentativo GET, entro la stessa scadenza.
+      const response = await getResponse().catch(error => {
+        if (request.method !== 'GET' || entry.redirect || signal.aborted ||
+            !/^net::ERR_CONNECTION_(RESET|CLOSED)\b/.test(error.message)) throw error;
+        return getResponse();
       });
       const headers = {};
       for (const name of ['location', 'content-type']) {

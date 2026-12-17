@@ -1866,8 +1866,8 @@ function initPlayerControls() {
     if (e.key === 'MediaPlay' && playbackMedia().paused) { e.preventDefault(); togglePlay(); }
     else if (e.key === 'MediaPause' && !playbackMedia().paused) { e.preventDefault(); togglePlay(); }
     else if (e.key === 'MediaFastForward' || e.key === 'MediaRewind') { e.preventDefault(); seekBy(e.key === 'MediaRewind' ? -10 : 10); bumpPlayerUI(); }
-    else if (e.key === ' ' || e.key === 'k' || e.key === 'MediaPlayPause') { e.preventDefault(); togglePlay(); }
-    else if (e.key === 'm') { toggleMute(); }
+    else if (e.key === ' ' || e.key === 'k' || e.key === 'K' || e.key === 'MediaPlayPause') { e.preventDefault(); togglePlay(); }
+    else if (e.key === 'm' || e.key === 'M') { toggleMute(); }
     else if (e.key === 'f' || e.key === 'F') { toggleFullscreen(); }
   });
 }

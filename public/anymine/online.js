@@ -142,6 +142,7 @@
     viewer?.stop().catch(() => {});
     window.setOnlineStreamingPause?.(false);
     change.hidden = download.hidden = true;
+    $('#player-retry').textContent = 'Riprova';
     $('#view-player').classList.remove('am-catalog-player', 'am-single', 'am-local-series');
     $('#queue-grid').replaceChildren();
     $('#btn-player-back').setAttribute('aria-label', 'Torna alla serie');
@@ -231,7 +232,7 @@
       s.hls = null;
       video.onloadedmetadata = video.oncanplay = video.onplaying = video.onvolumechange =
         video.ontimeupdate = video.ondurationchange = video.onplay = video.onpause =
-        video.onended = video.onseeked = video.onerror = null;
+        video.onended = video.onseeking = video.onseeked = video.onerror = null;
       video.pause();
       video.removeAttribute('src');
       video.load();
@@ -249,7 +250,7 @@
   function failed() {
     const s = session;
     if (!s || s.failed) return;
-    const alternative = !s.pinned && s.order.find(source => !s.tried.has(source));
+    const alternative = !s.offline && !s.pinned && s.order.find(source => !s.tried.has(source));
     if (alternative) return start(alternative, true);
     s.failed = true;
     release(s);
@@ -257,12 +258,13 @@
     window.setOnlineStreamingPause?.(false);
     download.hidden = true;
     const missing = !s.local && !s.offline && !s.order.includes(s.source);
-    change.hidden = !s.local && !s.order.some(source => source !== s.source);
+    change.hidden = s.offline || (!s.local && !s.order.some(source => source !== s.source));
     const message = s.offline ? 'Download non disponibile. Controlla il disco o scarica nuovamente il video.' :
       s.local ? 'Impossibile riprodurre questo file. Prova con un altro video.' :
       missing ? 'Episodio non disponibile su ' + sources[s.source] + '.' :
       'Video non disponibile su ' + sources[s.source] + '. Riprova tra poco.';
     playerError(message);
+    if (s.offline && s.order.length) $('#player-retry').textContent = 'Guarda online';
     $('#player-retry').classList.toggle('hidden', missing && !s.desktopFull);
     if (missing && !s.desktopFull) change.focus();
   }
@@ -291,12 +293,13 @@
     $('#player-overlay').classList.remove('hidden');
     $('#player-overlay .spinner').classList.remove('hidden');
     $('#player-retry').classList.add('hidden');
+    $('#player-retry').textContent = 'Riprova';
     $('#p-time').textContent = '0:00 / 0:00';
     $('#p-seek-progress').style.width = $('#p-seek-buffered').style.width = '0%';
     $('#p-seek').setAttribute('aria-valuenow', '0');
     $('#p-seek').setAttribute('aria-valuetext', '0:00');
     download.hidden = true;
-    change.hidden = !s.local && s.order.length < 2;
+    change.hidden = s.offline || (!s.local && s.order.length < 2);
     const label = s.local ? 'Cambia file' : 'Cambia fonte';
     change.title = label;
     change.setAttribute('aria-label', label);
@@ -337,7 +340,12 @@
       },
       retry() {
         if (s.local) return s.local.change();
-        if (s.offline) return s.select(s.idx);
+        if (s.offline) {
+          if (!s.order.length) return s.select(s.idx);
+          // Un file illeggibile non deve avviare traffico di rete senza un clic.
+          s.offline = false;
+          return start(s.order.includes(s.source) ? s.source : s.order[0]);
+        }
         s.tried.clear();
         start(s.pinned ? s.source : s.order[0]);
       },
@@ -429,6 +437,11 @@
       sync();
     };
     video.onvolumechange = video.ontimeupdate = video.ondurationchange = video.onplay = () => sync();
+    video.onseeking = () => {
+      if (!active()) return;
+      s.countdown = null;
+      if (s.ready && video.currentTime < s.lastPlayedTime) s.rewindTarget = video.currentTime;
+    };
     video.onpause = video.onended = video.onseeked = () => sync(true);
     video.onerror = fallback;
     s.loadTimer = setTimeout(fallback, 25000);
@@ -588,6 +601,7 @@
       document.removeEventListener('anymine:progress-changed', refresh);
       document.removeEventListener('anymine:downloads-changed', refresh);
       document.removeEventListener('anymine:player-closed', refresh);
+      document.removeEventListener('anymine:playback-preference', refresh);
       modal.removeEventListener('close', dispose);
       more.remove();
       summary.remove();
@@ -597,6 +611,7 @@
     document.addEventListener('anymine:progress-changed', refresh);
     document.addEventListener('anymine:downloads-changed', refresh);
     document.addEventListener('anymine:player-closed', refresh);
+    document.addEventListener('anymine:playback-preference', refresh);
     renderSummary();
     // Anche senza rete, una scheda salvata può riaprire un file del Mac.
     function bindLocal(row, next) {
@@ -675,7 +690,9 @@
       const offline = onDisk(downloaded(item, row));
       message.textContent = offline ? 'Disponibile offline' : partialList ? 'Download non disponibile' : selected;
       play.disabled = partialList && !offline;
-      message.hidden = !offline && !partialList && order.length === 1 && selected === window.anyCatalogItems.byline?.(item);
+      const origin = window.anyCatalog?.sourceBadges && modal.querySelector('.series-source');
+      if (origin) origin.innerHTML = window.anyCatalog.sourceBadges({ ...item, sources: order });
+      message.hidden = !offline && !partialList && !!origin;
       const text = resume ? 'Riprendi da ' + fmtTime(record.position) : record?.completed ? 'Riguarda' : 'Guarda';
       play.innerHTML = icon('player-play-filled');
       play.append(text + (tv ? ' · S' + row.season + ' E' + row.episode : ''));
@@ -829,7 +846,7 @@
       const following = episodes[episodes.indexOf(row) + 1];
       const hasNext = !!following && (!partialList ||
         (next?.season === following.season && next.episode === following.episode));
-      const s = mount({ item, id, row, epList: episodes, order: offline || partialList ? [] : order,
+      const s = mount({ item, id, row, epList: episodes, order: partialList ? [] : order,
         pinned: pinned || partialList, update: refresh, next, hasNext, advance, select, episodeRow,
         offline: offline || partialList, partialList, fromDownloads });
       if (!s.offline) return start(pinned || order.includes(preferred) ? preferred : order[0]);
@@ -846,6 +863,16 @@
     }
     play.onclick = () => begin();
     area.append(play);
+    if (partialList && !fromDownloads && viewer?.details) {
+      const reload = document.createElement('button');
+      reload.className = 'btn ghost';
+      reload.textContent = 'Ricarica scheda';
+      reload.onclick = () => {
+        dispose();
+        prepare(modal, item, row, onMetadata, filter);
+      };
+      area.append(reload);
+    }
     refreshList = (keepSelection = false) => {
       if (tv && !session && !keepSelection) row = recommended();
       update();

@@ -131,3 +131,60 @@ test('Eurostreaming legge la sinossi estesa senza riportare pulsanti, collegamen
   assert.deepEqual(parseTitle('eurostreaming', page, euro, post, 'tv').metadata, { description: plot, year: 2024 });
   assert.equal(parseTitle('eurostreaming', canonical(euro + '/altro/') + page, euro, post, 'tv').metadata.description, undefined);
 });
+
+function altaMetadata(body, item = null, path = film) {
+  const { parseTitle } = require('../preview-details');
+  const payload = JSON.stringify({ item, suggestions: [{ plot: 'Trama di un altro titolo' }] });
+  const html = '<section id="movie-details">' + body + '</section>' +
+    '<script>self.__next_f.push(' + JSON.stringify([1, '12:' + payload]) + ')</script>';
+  return parseTitle('altadefinizione', html, alta, path, path === film ? 'film' : 'tv').metadata;
+}
+
+test('il contenitore vuoto della trama non assorbe Anno, regia, cast o testi promozionali', () => {
+  const body = '<div class="movie_entry-plot"></div><div><div>Anno:</div><div>2026</div></div>' +
+    '<div>Regista:</div><div><span><a>Alba Mori</a></span></div>' +
+    '<div>Cast:</div><div><span><a>Anna Blu</a></span><span>, <a>Eva Rossi</a></span></div>';
+  assert.deepEqual(altaMetadata(body, { id: 999, slug: 'il-viaggio', kind: 'movie', plot: null,
+    productionCountries: ['United States', 'Canada'], originalTitle: 'The Journey' }), {
+    year: 2026, directors: ['Alba Mori'], cast: ['Anna Blu', 'Eva Rossi'], country: 'Stati Uniti, Canada',
+    originalTitle: 'The Journey',
+  });
+  for (const placeholder of [' ', 'Anno:', 'Trama non disponibile', 'Stai cercando il titolo in streaming?']) {
+    assert.equal(altaMetadata('<div class="movie_entry-plot">' + placeholder + '</div>').description, undefined);
+  }
+});
+
+test('la sinossi completa e i dettagli JSON devono appartenere al titolo richiesto', () => {
+  const seriesItem = { id: 123, kind: 'series', slug: 'la-costa', year: 2024,
+    plot: 'Una lettera con la firma di "A." e una parentesi } rimette tutto in discussione.',
+    originalTitle: 'La Côte', country: 'Francia', genres: ['Avventura'], creators: ['François A.', 'Eva B.'],
+    cast: 'Ada Verdi (Irene), Carlo Rojo (Giulio, il padre)' };
+  const page = '<div class="movie_entry-plot">Una lettera…</div>';
+  assert.deepEqual(altaMetadata(page, seriesItem, series), {
+    description: seriesItem.plot, year: 2024, originalTitle: 'La Côte', country: 'Francia', genres: ['Avventura'],
+    creators: ['François A.', 'Eva B.'], cast: ['Ada Verdi', 'Carlo Rojo'],
+  });
+  for (const invalid of [{ id: 456 }, { slug: 'altra-serie' }, { kind: 'movie' }]) {
+    assert.deepEqual(altaMetadata('', { ...seriesItem, ...invalid }, series), {});
+  }
+  assert.deepEqual(altaMetadata('', { id: 999, kind: 'movie', plot: 'https://example.test/estraneo',
+    year: { toString: 3 }, country: [1], director: {}, cast: [null, 'javascript:bad'], originalTitle: '$L29' }), {});
+});
+
+test('i metadati della scheda restano leggibili quando non ci sono dati JSON', () => {
+  const body = '<div class="movie_entry-plot">Il cinema &amp; la musica.</div>' +
+    '<div>Titolo originale:</div><div>Films &amp; Music</div><div>Paese:</div><div>Italia</div>' +
+    '<div>Regia:</div><div><a>Eva Riva</a>, <a>Enzo Verdi</a></div>';
+  assert.deepEqual(altaMetadata(body), { description: 'Il cinema & la musica.', originalTitle: 'Films & Music',
+    country: 'Italia', directors: ['Eva Riva', 'Enzo Verdi'] });
+});
+
+test('Eurostreaming non usa l’anno degli eventi narrati come anno di uscita', () => {
+  const { parseTitle } = require('../preview-details');
+  const story = 'Nel 1984 un gruppo di amici incontra la persona che cambierà le loro vite.';
+  const plot = '<div class="entry-content"><p>' + story + '</p></div>';
+  assert.deepEqual(parseTitle('eurostreaming', plot, euro, post, 'tv').metadata, { description: story });
+  const page = '<div class="entry-content"><p>Serie TV francese del 2024 in streaming. ' +
+    '<span style="display: none"><span>' + story + '</span></span></p></div>';
+  assert.deepEqual(parseTitle('eurostreaming', page, euro, post, 'tv').metadata, { description: story, year: 2024 });
+});

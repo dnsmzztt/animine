@@ -349,3 +349,70 @@ test('catalogRequest rifiuta selezioni scadute, righe estranee, fonti assenti e 
     assert.equal(catalogRequest(card, { ...selected, stream: { url, format: 'mp4' } }), null);
   }
 });
+
+test('abbina La gabbia da entrambe le fonti e usa l’anno della scheda per evitare un omonimo', async () => {
+  const a = { type: 'tv', title: 'La gabbia', year: '2024', detailPath: '/serie-tv/28104-la-gabbia-streaming.html' };
+  const e = { type: 'tv', title: 'La Gabbia (Serie TV)', detailPath: '/la-gabbia-serie-tv/' };
+  assert.equal(findTitle(a, [{ ...e, year: 2024 }]), e.detailPath);
+  assert.equal(findTitle(a, [{ ...e, year: 1999 }]), undefined);
+  assert.equal(findTitle(a, [e, { ...e, detailPath: '/altra/' }]), undefined);
+  assert.equal(findTitle(a, [{ ...e, title: 'La Gabbia (UK)' }]), undefined);
+  for (const [source, item] of [[alta, a], [euro, e]]) {
+    const f = fixture();
+    f.pages[euro] = '<div class="entry-content"><p>Serie TV del 2024.</p>' +
+      '<div>1x02 La sfida – <a href="https://uprot.net/msf/ABC2">MaxStream</a></div></div>';
+    f.candidates[alta] = [{ ...a, year: 1999, detailPath: '/serie-tv/28-omonimo-streaming.html' }, a];
+    f.candidates[euro] = [e];
+    const rows = await f.resolve({ ...item, detailPaths: { [source]: item.detailPath } });
+    assert.deepEqual(Object.keys(rows.find(row => row.episode === 2).targets).sort(), [alta, euro]);
+    assert.deepEqual(f.queries.map(q => q.q.toLowerCase()), ['la gabbia']);
+    assert.ok(f.requests.some(({ url }) => url === origins[alta] + a.detailPath));
+    const pinned = await f.resolve({ ...item, source, detailPaths: { [source]: item.detailPath } });
+    assert.deepEqual(Object.keys(pinned.find(row => row.episode === 2).targets), [source]);
+    assert.equal(f.queries.length, 1);
+  }
+});
+
+test('recupera un percorso scaduto una volta sola senza seguire redirect né ripetere la stessa richiesta', async () => {
+  for (const status of [200, 302, 404, 410]) {
+    const f = fixture();
+    let attempts = 0;
+    f.pages[euro] = () => ++attempts === 1 ? { status, text: '', headers: { location: 'https://example.invalid/' } }
+      : { status: 200, text: euroPage };
+    f.candidates[euro] = [{ ...tv, detailPath: '/nuovo-indirizzo/' }];
+    assert.deepEqual(Object.keys((await f.resolve(tv))[0].targets).sort(), [alta, euro]);
+    assert.deepEqual(f.requests.filter(x => x.via === euro).map(x => x.url),
+      [origins[euro] + euroPath, origins[euro] + '/nuovo-indirizzo/']);
+    assert.equal(f.queries.length, 1);
+  }
+  const f = fixture();
+  f.pages[euro] = () => ({ status: 404, text: '' });
+  f.candidates[euro] = [{ ...tv, detailPath: euroPath }];
+  assert.deepEqual(Object.keys((await f.resolve(tv))[0].targets), [alta]);
+  assert.equal(f.queries.length, 1);
+  assert.equal(f.requests.filter(x => x.via === euro).length, 1);
+});
+
+test('un candidato di Eurostreaming senza anno non sostituisce una serie di un anno diverso', async () => {
+  const f = fixture();
+  f.pages[euro] = '<div class="entry-content"><p>Una serie del 1999.</p>' + euroPage + '</div>';
+  f.candidates[euro] = [{ type: 'tv', title: tv.title + ' (Serie TV)', detailPath: euroPath }];
+  const rows = await f.resolve({ ...tv, detailPaths: { [alta]: altaPath } });
+  assert.deepEqual(rows.map(row => Object.keys(row.targets)), [[alta], [alta]]);
+});
+
+test('i percorsi diretti della serie restano validi con una data locale diversa e vince la trama completa', async () => {
+  const { resolveTitle } = require('../desktop/online-player');
+  const f = fixture();
+  const description = 'Una serie del 2020 in cui i due marinai partono per una lunga avventura insieme.';
+  const euroText = '<div class="entry-content"><p>' + description + '</p>' + euroPage + '</div>';
+  for (const plot of ['', 'Trama breve.', 'Anteprima '.repeat(12) + '…']) {
+    f.pages[alta] = '<section id="movie-details"><div>Anno:</div><div>2021</div>' +
+      '<div class="movie_entry-plot">' + plot + '</div></section>' + altaPage;
+    const result = await resolveTitle(tv, f.sources, async () => ({ status: 200, text: euroText }));
+    assert.equal(result.metadata.description, description);
+    assert.equal(result.metadata.year, 2021);
+    assert.deepEqual(Object.keys(result.episodes[0].targets).sort(), [alta, euro]);
+    assert.deepEqual(f.queries, []);
+  }
+});

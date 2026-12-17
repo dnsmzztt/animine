@@ -148,3 +148,21 @@ test('un vecchio preferito non sostituisce il percorso appena trovato dalla rice
   assert.deepEqual(item.detailPaths, { [euro.source]: euro.detailPath, [alta.source]: alta.detailPath });
   assert.equal(saved.detailPaths[euro.source], '/sotto-il-blu-vecchio/');
 });
+
+test('unisce La Gabbia (Serie TV) a La gabbia senza riscrivere gli identificativi salvati', () => {
+  const withLabel = { ...euro, title: 'La Gabbia (Serie TV)', year: undefined, detailPath: '/la-gabbia-serie-tv/' };
+  const withoutLabel = { ...alta, title: 'La gabbia', year: '2024', detailPath: '/serie-tv/28104-la-gabbia-streaming.html' };
+  const legacy = JSON.stringify([JSON.stringify(['tv', 'la gabbia (serie tv)']), '']);
+  assert.equal(identity(withLabel), legacy);
+  assert.equal(identity(merge([withLabel])[0]), legacy);
+  for (const pair of [[withLabel, withoutLabel], [withoutLabel, withLabel]]) {
+    const items = merge(pair);
+    assert.equal(items.length, 1);
+    assert.equal(identity(items[0]), identity(withoutLabel));
+    assert.deepEqual(items[0].detailPaths, { [alta.source]: withoutLabel.detailPath, [euro.source]: withLabel.detailPath });
+  }
+  assert.equal(merge([withLabel, withoutLabel, { ...withoutLabel, year: 1998 }]).length, 3);
+  assert.equal(merge([{ ...withLabel, year: 1998 }, withoutLabel]).length, 2);
+  assert.equal(merge([{ ...withLabel, title: 'La gabbia (UK)' }, withoutLabel]).length, 2);
+  assert.equal(merge([{ ...film, title: 'La gabbia (Serie TV)' }, { ...film, title: 'La gabbia' }]).length, 2);
+});

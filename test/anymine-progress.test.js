@@ -357,3 +357,30 @@ test('un errore di scrittura esplicita lascia inalterati i dati e permette di ri
   undo();
   assert.equal(open(storage).get(series).position, episode.position);
 });
+
+test('un titolo con il suffisso Serie TV conserva la ripresa nella scheda mista e dopo il riavvio', () => {
+  const storage = new Map();
+  const euro = { ...series, title: 'Ritorno (Serie TV)', year: undefined };
+  const alta = { ...series, source: 'altadefinizione', detailPath: '/serie-tv/100-ritorno-streaming.html' };
+  const [mixed] = model.merge([euro, alta]);
+  const progress = open(storage);
+  assert.notEqual(model.identity(euro), model.identity(mixed));
+  assert.equal(model.sameTitle(euro, mixed), true);
+  assert.equal(model.sameTitle(euro, alta), false);
+  assert.equal(model.sameTitle({ ...euro, year: 1998 }, mixed), false);
+  assert.equal(model.sameTitle({ ...euro, type: 'film' }, mixed), false);
+  assert.equal(model.sameTitle({ ...euro, title: 'Andata' }, mixed), false);
+  progress.save(euro, episode);
+  assert.equal(progress.get(mixed).position, episode.position);
+  progress.save(mixed, { ...episode, position: 30 });
+  const restored = open(storage);
+  assert.equal(restored.history().length, 1);
+  assert.equal(restored.resume().length, 1);
+  assert.equal(restored.get(euro).position, 30);
+  const undo = restored.hide(euro);
+  assert.equal(restored.inResume(mixed), false);
+  undo();
+  assert.equal(restored.inResume(mixed), true);
+  restored.clear(mixed);
+  assert.equal(restored.latest(euro), null);
+});

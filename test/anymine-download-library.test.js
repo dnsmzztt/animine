@@ -191,3 +191,29 @@ test('il primo caricamento desktop aspetta i moduli del catalogo', async () => {
   assert.equal(ui.catalogDownloadFor(film), movie);
   assert.deepEqual(events, ['anymine:downloads-changed']);
 });
+
+test('i vecchi download di una serie restano disponibili dalla scheda mista senza cambiare ID sul disco', () => {
+  const { ui, state, apply, catalog } = fixture();
+  const euro = { ...tv, title: tv.title + ' (Serie TV)', year: undefined, detailPath: '/stesso-titolo/' };
+  const alta = { ...tv, source: 'altadefinizione', detailPath: '/serie-tv/18-stesso-titolo-streaming.html' };
+  const [mixed] = model.merge([alta, euro]);
+  const first = download(euro);
+  const second = download(mixed, 1, 2);
+  const original = first.animeKey;
+  state.view = 'downloads';
+  apply(first, second, anime);
+  assert.equal(ui.catalogDownloadFor(mixed, 1, 1), first);
+  assert.equal(ui.catalogDownloadFor(euro, 1, 2), second);
+  assert.equal(ui.catalogDownloadFor({ ...euro, detailPath: '/remake/' }, 1, 2), null);
+  assert.deepEqual(Array.from(ui.catalogDownloadsFor(mixed)), [first, second]);
+  assert.equal(ui.$('#downloads-list').children.length, 2);
+  ui.playDownloaded(first);
+  assert.equal(catalog[0], first);
+  assert.equal(first.animeKey, original);
+  ui.anyProgress.mark(mixed, [first.episode], true);
+  assert.deepEqual(Array.from(ui.cleanupGroups().watched), [first]);
+  apply(second, download({ ...mixed, year: 2005 }, 1, 3));
+  assert.equal(ui.catalogDownloadFor(euro, 1, 2), null);
+  assert.deepEqual(Array.from(ui.catalogDownloadsFor(euro)), []);
+  assert.equal(ui.$('#downloads-list').children.length, 2);
+});

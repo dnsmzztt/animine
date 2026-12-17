@@ -281,3 +281,28 @@ body:not(.watching) #main { padding-inline: var(--gutter); }
   #main .am-poster-item .am-heart { top: 5px; right: 5px; width: 28px; height: 28px; }
   .am-poster-item .new-episode { left: 5px; top: 5px; font-size: 11px; padding: 3px 5px; }
 }
+
+/* Stessi badge delle copertine Anime. La locandina mostra la fonte preferita,
+   la scheda tutte quelle disponibili per l'episodio selezionato. */
+.badge.eurostreaming { background: #08645f; color: #eefffa; }
+.badge.altadefinizione { background: #254ea9; color: #f5f8ff; }
+.am-provider-overlay {
+  position: absolute; z-index: 2; inset: auto 0 0; padding: 22px 8px 8px;
+  background: linear-gradient(transparent, #050713b8); pointer-events: none;
+  display: flex; container-type: inline-size;
+}
+.am-provider-overlay .card-badges { display: flex; min-width: 0; }
+.am-provider-overlay .badge { white-space: nowrap; line-height: 1.3; font-size: clamp(8px, 8.3cqi, 9.5px); }
+.am-thumb .am-provider-overlay { padding: 16px 10px 8px; }
+.am-thumb:has(.am-meter) .am-provider-overlay { padding-bottom: 18px; }
+.am-thumb .am-meter { z-index: 3; }
+#am-detail-hero .series-source { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+#am-detail-hero .badge { font-size: 10.5px; padding: 4px 8px; line-height: 1.3; }
+.am-credits {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 14px 24px; margin: 14px 0 0; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere;
+}
+.am-credits dt { font-weight: 650; color: var(--muted); font-size: 12px; }
+.am-credits dd { margin: 2px 0 0; color: #e6e5f1; }
+.am-credits .am-cast { grid-column: 1 / -1; }
+#am-detail-hero .am-credits + .series-genres { margin-top: 16px; }

@@ -249,6 +249,7 @@
       : [item.genre, length(item)].join(' · '));
     const poster = live ? posterFor(item, true) : art(item.id);
     button.innerHTML = `<span class="am-thumb">${poster}
+      ${live ? catalog.overlay(item, item.type ? window.anyDiscover.sourceFilter() : '') : ''}
       ${progress ? `<span class="am-meter"><i style="width:${progress}%"></i></span>` : ''}
       </span><strong>${esc(item.title)}</strong><small>${esc(caption)}</small>`;
     button.onclick = action || (() => openSample(item, number));
@@ -369,7 +370,7 @@
     recent = (data.latestEpisodes || []).map(ep => {
       const item = { source: data.source, id: ep.animeId, slug: ep.animeSlug, title: ep.title,
         preferredEdition: ep.editions?.[0], poster: ep.banner || ep.poster };
-      return { item, live: true, subtitle: 'Ep. ' + ep.episodeNumber + ' · ' + sourceName(data.source),
+      return { item, live: true, subtitle: 'Ep. ' + ep.episodeNumber,
         action: () => openDetail({ ...item, poster: ep.poster }, ep.episodeNumber) };
     });
     if (state.view === 'discover' && category === 'all') shelves();

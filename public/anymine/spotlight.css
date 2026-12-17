@@ -51,7 +51,7 @@
 .am-spotlight .as-byline:empty { display: none; }
 .am-spotlight .as-byline::before { content: ''; width: 24px; height: 2px; background: var(--key); }
 .am-spotlight .as-byline span:first-child { color: #f5f3ff; }
-.am-spotlight .as-byline span + span::before {
+.am-spotlight .as-byline > span + span:not(.badge)::before {
   content: ''; display: inline-block; vertical-align: .22em; width: 3px; height: 3px;
   margin-right: 11px; background: #d9d3f0b3; border-radius: 50%;
 }
@@ -123,7 +123,7 @@
     background: linear-gradient(0deg, #090b18fa 15%, #090b18a6 53%, transparent);
   }
   .am-spotlight .as-byline { gap: 4px 8px; margin-bottom: 10px; letter-spacing: .095em; }
-  .am-spotlight .as-byline span + span::before { margin-right: 8px; }
+  .am-spotlight .as-byline > span + span:not(.badge)::before { margin-right: 8px; }
   .am-spotlight .as-byline::before { width: 16px; }
   .am-lead.am-spotlight p { font-size: 14px; margin-top: 13px; }
   .am-spotlight .as-facts { margin-top: 13px; font-size: 13px; }

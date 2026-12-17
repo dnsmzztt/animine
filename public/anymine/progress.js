@@ -1,7 +1,7 @@
 'use strict';
 
 (() => {
-  const { identity, valid, merge, sources } = window.anyCatalogItems;
+  const { identity, sameTitle, valid, merge, sources } = window.anyCatalogItems;
   const storageKey = 'anymine:preview:online-progress:v1';
   let titles = new Map();
   const knownOrder = new WeakMap();
@@ -20,6 +20,13 @@
     const copy = { type: item.type, title: item.title, source: item.source };
     for (const field of ['year', 'description', 'genre', 'rating', 'runtime']) {
       if (typeof item[field] === 'string' || Number.isFinite(item[field])) copy[field] = item[field];
+    }
+    for (const field of ['country', 'originalTitle']) {
+      if (typeof item[field] === 'string') copy[field] = item[field].slice(0, 160);
+    }
+    for (const field of ['genres', 'directors', 'creators', 'cast']) {
+      if (Array.isArray(item[field])) copy[field] = item[field].filter(value => typeof value === 'string')
+        .slice(0, 12).map(value => value.slice(0, 100));
     }
     for (const field of ['poster', 'backdrop']) {
       if (typeof item[field] === 'string' && /^https:\/\//i.test(item[field])) copy[field] = item[field];
@@ -46,10 +53,7 @@
     if (data.has(key) || (!item.detailPath && !item.detailPaths)) return key;
     let match;
     for (const [id, { item: saved }] of data) {
-      if (item.year && saved.year || identity({ ...item, year: saved.year }) !== id) continue;
-      const shared = Object.entries(saved.detailPaths || {}).some(([source, path]) =>
-        path && path === (item.detailPaths?.[source] || (source === item.source && item.detailPath)));
-      if (!shared) continue;
+      if (!sameTitle(item, saved)) continue;
       if (match) return key;
       match = id;
     }

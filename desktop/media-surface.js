@@ -109,4 +109,61 @@ function sizeVideo(area) {
   });
 }
 
-module.exports = { focusEmbed, controlVideo, sizeVideo };
+// Solo il ramo che contiene il video verificato può disegnare nella vista.
+// visibility da sola è ereditabile: un elemento tardivo può renderla di nuovo
+// visible. Il foglio agisce subito, l'osservatore copre anche gli stili inline
+// !important e i dialoghi nel top layer prima del fotogramma successivo.
+function isolateSurface(selector) {
+  const target = document.querySelector(selector);
+  if (!target || !document.body?.contains(target)) return false;
+  const key = Symbol.for('anymine.surface.guard');
+  const previous = document[key];
+  // Anche il video corrente può essere reinserito in un ramo prima nascosto.
+  for (let node = target; node && node !== document.body; node = node.parentElement) {
+    if (previous?.suppressed.delete(node)) node.style.removeProperty('display');
+  }
+  if (previous?.target === target && document.adoptedStyleSheets.includes(previous.sheet)) return true;
+  previous?.observer.disconnect();
+  const suppressed = previous?.suppressed || new WeakSet();
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync([
+    '@layer anymineSurface {',
+    'html,body{background:#000!important;overflow:hidden!important}',
+    'body *:not(' + selector + '):not(:has(' + selector + ')){display:none!important}',
+    'html::before,html::after,body::before,body::after,body *::before,body *::after,::backdrop{content:none!important;display:none!important;background:transparent!important;backdrop-filter:none!important}',
+    'html,body,body *{pointer-events:none!important;cursor:none!important;transition:none!important}',
+    'body :has(' + selector + '){background:none!important;box-shadow:none!important;border:0!important;visibility:hidden!important}',
+    selector + '{visibility:visible!important;pointer-events:none!important}',
+    '}',
+  ].join('\n'));
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets.filter(item => item !== previous?.sheet), sheet];
+  const suppress = node => {
+    suppressed.add(node);
+    if (node.style && (node.style.getPropertyValue('display') !== 'none' ||
+        node.style.getPropertyPriority('display') !== 'important')) node.style.setProperty('display', 'none', 'important');
+  };
+  function enforce() {
+    if (!document.body) return;
+    if (!target.isConnected || !target.matches(selector)) {
+      // Un video o iframe sostituito non eredita la fiducia del precedente.
+      for (const child of document.body.children) suppress(child);
+      return;
+    }
+    for (let node = target; node && node !== document.documentElement; node = node.parentElement) {
+      for (const sibling of node.parentElement.children) {
+        if (sibling !== node && sibling !== document.head) suppress(sibling);
+      }
+    }
+    for (const popup of document.querySelectorAll('dialog[open], :popover-open')) {
+      if (!popup.contains(target)) suppress(popup);
+    }
+  }
+  const observer = new MutationObserver(enforce);
+  document[key] = { target, observer, sheet, suppressed };
+  enforce();
+  observer.observe(document.documentElement, { subtree: true, childList: true, attributes: true,
+    attributeFilter: ['style', 'open', 'popover', 'data-anymine-embed', 'data-anymine-video'] });
+  return true;
+}
+
+module.exports = { focusEmbed, controlVideo, sizeVideo, isolateSurface };

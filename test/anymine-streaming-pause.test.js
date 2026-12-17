@@ -746,3 +746,140 @@ test('da una scheda offline Segna come visto non scambia un elenco parziale per 
   assert.deepEqual([next?.season, next?.episode], [1, 2]);
   assert.equal(f.context.anyProgress.summary(f.item), null);
 });
+
+test('un salto manuale durante l’outro non consuma il conto alla rovescia di un video diretto o scaricato', async () => {
+  for (const offline of [false, true]) {
+    const f = await fixture({ episodes: seriesEpisodes(), withLibrary: true });
+    if (offline) {
+      f.files.push(catalogFile(f.item));
+      await f.context.refreshDownloads();
+    }
+    f.click('am-card-play');
+    f.context.localStorage.setItem(f.context.timingKey(f.state.player),
+      JSON.stringify({ duration: 500, outro: { start: 450, end: 498 } }));
+    if (!offline) f.emit('stream', undefined, { format: 'mp4', url: 'https://test.invalid/title.mp4' });
+    const video = f.video;
+    video.duration = 500;
+    video.currentTime = 450;
+    video.fire('loadedmetadata');
+    assert.equal(f.state.player.countdown.left, 8);
+    f.key('ArrowRight');
+    assert.equal(video.currentTime, 460);
+    // Il browser può inviare il primo timeupdate solo a ricerca già conclusa.
+    video.seeking = true;
+    video.fire('seeking');
+    video.seeking = false;
+    video.fire('timeupdate');
+    video.fire('seeked');
+    assert.equal(f.state.player.row.episode, 1);
+    assert.equal(f.state.player.countdown.left, 8);
+    assert.equal(f.context.anyProgress.get(f.item, 1, 1).completed, false);
+    video.currentTime = 468;
+    video.fire('timeupdate');
+    assert.equal(f.state.player.row.episode, 2);
+    assert.equal(f.context.anyProgress.get(f.item, 1, 1).completed, true);
+    assert.equal(video.onseeking, null);
+    f.click('btn-player-back');
+  }
+});
+
+test('F ed Esc controllano lo schermo intero desktop anche per un download senza superficie esterna', async () => {
+  const f = await fixture({ type: 'film', offline: true, deferCard: true });
+  // Esegui i veri gestori IPC del lettore senza avviare Electron né connetterti a una fonte.
+  const { EventEmitter } = require('node:events');
+  const filename = require.resolve('../desktop/online-player');
+  const localRequire = require('node:module').createRequire(filename);
+  const isolated = { setPermissionCheckHandler() {}, setPermissionRequestHandler() {}, on() {},
+    webRequest: { onBeforeRequest() {} } };
+  const main = { exports: {} };
+  vm.runInNewContext(fs.readFileSync(filename, 'utf8'), {
+    module: main, URL,
+    require: name => name === 'electron' ? { session: { fromPartition: () => isolated } } : localRequire(name),
+  }, { filename });
+  const origin = 'http://localhost:9000';
+  const handlers = new Map();
+  const win = new EventEmitter();
+  const owner = win.webContents = new EventEmitter();
+  owner.mainFrame = { url: origin + '/' };
+  owner.ipc = { handle: (name, fn) => handlers.set(name, fn), on() {} };
+  owner.send = (name, value) => { if (name === 'viewer:fullscreen') f.notifyFull(value); };
+  owner.isDestroyed = win.isDestroyed = () => false;
+  let full = false;
+  win.isFullScreen = () => full;
+  win.setFullScreen = enabled => {
+    full = enabled;
+    win.emit(enabled ? 'enter-full-screen' : 'leave-full-screen');
+  };
+  main.exports.attachOnline(win, origin);
+  const event = { sender: owner, senderFrame: owner.mainFrame };
+  const fullscreen = handlers.get('viewer:fullscreen');
+  assert.throws(() => fullscreen({ ...event, senderFrame: { url: origin } }, true), /Accesso/);
+  assert.equal(fullscreen(event, 'true'), false);
+  f.context.anyViewer.fullscreen = async enabled => fullscreen(event, enabled);
+  f.context.anyViewer.stop = async options => handlers.get('viewer:stop')(event, options);
+  f.files.push(catalogFile(f.item));
+  await f.context.refreshDownloads();
+  await f.context.anyOnline.prepare(f.select('#am-card-content'), f.item);
+  f.click('am-card-play');
+  f.video.fire('loadedmetadata');
+  f.key('f');
+  await settle();
+  assert.equal(full, true);
+  assert.equal(f.select('#player-frame').classList.contains('am-full'), true);
+  assert.equal(f.context.document.fullscreenElement, undefined);
+  f.key('Escape');
+  await settle();
+  assert.equal(full, false);
+  assert.equal(f.state.view, 'player');
+  assert.equal(f.select('#player-frame').classList.contains('am-full'), false);
+  assert.deepEqual([f.details, f.selections], [[], []]);
+  f.click('btn-player-back');
+});
+
+test('un MP4 illeggibile passa allo streaming solo con Guarda online e conserva puntata e posizione al cambio fonte', async () => {
+  const f = await fixture({ episodes: seriesEpisodes(), requested: { season: 1, episode: 2 }, withLibrary: true });
+  const file = catalogFile(f.item, 1, 2);
+  f.files.push(file);
+  await f.context.refreshDownloads();
+  f.context.anyProgress.save(f.item, { season: 1, episode: 2, position: 87, duration: 1234 });
+  f.click('am-card-play');
+  assert.equal(f.video.src, '/downloads/' + file.id + '/video.mp4');
+  await f.video.onerror();
+  await settle();
+  assert.match(f.select('#overlay-text').textContent, /Download non disponibile/);
+  assert.equal(f.select('#player-retry').textContent, 'Guarda online');
+  assert.equal(f.select('#am-switch').hidden, true);
+  assert.deepEqual([f.selections, f.posts], [[], []]);
+
+  f.click('player-retry');
+  assert.deepEqual(f.posts, [true]);
+  assert.equal(f.select('#player-retry').textContent, 'Riprova');
+  f.emit('media', undefined, { position: 116, duration: 1234, paused: false });
+  f.click('am-switch');
+  assert.deepEqual(f.selections.map(s => [s.source, s.season, s.episode, s.position]), [
+    ['eurostreaming', 1, 2, 87], ['altadefinizione', 1, 2, 116],
+  ]);
+  f.click('btn-player-back');
+  assert.deepEqual(f.posts, [true, false]);
+});
+
+test('da Download un MP4 illeggibile riprova solo il file locale anche con la rete disponibile', async () => {
+  const f = await fixture({ type: 'film', deferCard: true });
+  const file = catalogFile(f.item);
+  f.files.push(file);
+  await f.context.refreshDownloads();
+  f.context.anyCatalog = {
+    open: (item, requested) => f.context.anyOnline.prepare(f.select('#am-card-content'), item, requested),
+    back() {},
+  };
+  f.context.playDownloaded(file);
+  await settle();
+  await f.video.onerror();
+  await settle();
+  assert.equal(f.select('#player-retry').textContent, 'Riprova');
+  assert.equal(f.select('#am-switch').hidden, true);
+  f.click('player-retry');
+  assert.equal(f.video.src, '/downloads/' + file.id + '/video.mp4');
+  f.click('btn-player-back');
+  assert.deepEqual([f.details, f.selections, f.posts, f.controls], [[], [], [], []]);
+});

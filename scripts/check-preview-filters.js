@@ -39,12 +39,13 @@ function installViewer() {
     details: async ({ type, title }) => ({
       id: 1,
       metadata: {
-        description: 'Una trama di prova con abbastanza caratteri per aprire il testo completo. '.repeat(6),
+        directors: ['Giulia Rossi'], country: 'Italia', cast: ['Ada Rossi', 'Carlo Bianchi'],
+        description: title === 'Senza trama' ? 'Anno:' : 'Una trama di prova con abbastanza caratteri per aprire il testo completo. '.repeat(6),
         genres: ['Avventura', 'Azione'], year: '2026', rating: 8.5,
         poster: 'https://preview.invalid/app-mark.png', backdrop: 'https://preview.invalid/app-mark.png',
       },
       episodes: (title === 'Serie lunga' ? Array.from({ length: 28 }, (_, i) => [1, i + 1]) : type === 'tv' ? [[1, 1], [1, 2], [2, 1]] : [[1, 1]]).map(([season, episode]) => ({
-        season, episode, title: 'Episodio ' + episode, sources: ['altadefinizione'],
+        season, episode, title: 'Episodio ' + episode, sources: type === 'tv' && season === 1 ? ['altadefinizione', 'eurostreaming'] : ['altadefinizione'],
       })),
     }),
   };
@@ -66,6 +67,8 @@ function checkDetailLayout() {
         r.height >= 40 && rects.every((other, j) => i === j || r.right <= other.left || r.left >= other.right ||
           r.bottom <= other.top || r.top >= other.bottom);
     }),
+    credits: view.querySelectorAll('.am-credits dd').length,
+    providers: [...view.querySelectorAll('.series-source .badge')].map(node => node.textContent),
     plot: view.querySelector('#am-card-plot').textContent.length <= 301,
     genres: view.querySelectorAll('.series-genres span').length,
     episodes: view.querySelectorAll('.ep-cell').length,
@@ -178,7 +181,8 @@ app.whenReady().then(async () => {
       await click('#am-online .ranked [data-rank="' + rank + '"]');
       await waitFor(detailReady);
       assert.deepEqual(await read(checkDetailLayout), { visible: true, title: 'Titolo ' + rank, type,
-        width: true, layout: true, plot: true, genres: 2, episodes: type === 'film' ? 0 : 2 });
+        width: true, layout: true, plot: true, genres: 2, credits: 3,
+        providers: type === 'tv' ? ['Eurostreaming', 'AltaDefinizione'] : ['AltaDefinizione'], episodes: type === 'film' ? 0 : 2 });
       assert.equal(await read(() => document.activeElement.id), 'am-card-back');
       await click('#am-plot-more');
       assert.ok(await read(() => document.getElementById('am-card-plot').textContent.length > 300));
@@ -190,6 +194,7 @@ app.whenReady().then(async () => {
         });
         assert.equal(await read(() => document.querySelectorAll('#am-episode-picker .ep-cell').length), 1);
         assert.match(await read(() => document.getElementById('am-card-play').textContent), /S2 E1/);
+        assert.equal(await read(() => document.querySelector('#am-detail-hero .series-source').textContent), 'AltaDefinizione');
       }
       await click('#am-card-back');
       assert.equal(await read(() => document.activeElement.dataset.rank), rank);
@@ -221,6 +226,17 @@ app.whenReady().then(async () => {
       assert.equal(genre.height, provider.height);
       assert.ok(genre.left >= 0 && provider.left - genre.right >= 8 && provider.right <= width);
       checkRanks(await read(ranking), 'all');
+      const clipped = await read(() => [...document.querySelectorAll('#am-online .am-catalog-card')].filter(card => {
+        const cover = card.querySelector('.am-cover').getBoundingClientRect();
+        const badge = card.querySelector('.am-provider-overlay .badge');
+        if (!badge || !badge.classList.contains('altadefinizione')) return true;
+        const b = badge.getBoundingClientRect();
+        const number = card.dataset.rank && getComputedStyle(card, '::before');
+        return b.width === 0 || badge.scrollWidth > badge.clientWidth + 1 ||
+          b.left < cover.left || b.right > cover.right || b.bottom > cover.bottom ||
+          (number && b.top < card.getBoundingClientRect().bottom - parseFloat(number.bottom) + 2);
+      }).map(card => card.title));
+      assert.deepEqual(clipped, [], 'Fonte sovrapposta o tagliata a ' + width + ' px');
       const buttons = await read(navigation);
       assert.equal(buttons.length, preview ? 10 : 11, 'Logo, quattro sezioni e strumenti a ' + width + ' px');
       for (const [i, button] of buttons.entries()) {
@@ -233,6 +249,25 @@ app.whenReady().then(async () => {
         }
       }
     }
+    const old = await read(() => {
+      const item = { type: 'tv', source: 'eurostreaming', title: 'Esempio (Serie TV)', detailPath: '/esempio/' };
+      const card = window.anyCatalogItems.merge([{ type: 'tv', source: 'altadefinizione', year: 2026,
+        title: 'Esempio', detailPath: '/serie-tv/1-esempio-streaming.html' }, item])[0];
+      const catalog = window.anyCatalog;
+      const source = catalog.card(card).querySelector('.am-provider-overlay .badge').textContent;
+      const filtered = catalog.card(card, false, false, 'altadefinizione').querySelector('.am-provider-overlay .badge').textContent;
+      catalog.toggle(item);
+      const saved = catalog.isSaved(card);
+      catalog.toggle(card);
+      return [source, filtered, saved, catalog.isSaved(item)];
+    });
+    assert.deepEqual(old, ['Eurostreaming', 'AltaDefinizione', true, false]);
+    await read(() => window.anyCatalog.open({ type: 'film', title: 'Senza trama', source: 'altadefinizione' }));
+    await waitFor(detailReady);
+    assert.deepEqual(await read(() => [document.querySelector('#am-detail-hero h2').textContent,
+      !!document.querySelector('#am-card-plot'), document.querySelector('.am-credits dd').textContent]),
+      ['Informazioni', false, 'Giulia Rossi']);
+    await click('#am-card-back');
     // La scheda è la stessa per suggerimenti, risultati completi e preferiti.
     await click('#search-open');
     await read(() => {

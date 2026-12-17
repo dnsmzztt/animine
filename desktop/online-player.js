@@ -3,15 +3,19 @@
 const { validDetail, parseTitle } = require('../preview-details');
 const { providerOrigin } = require('../source-domains');
 const { normalize, identity } = require('../public/anymine/catalog-items');
-const { focusEmbed, controlVideo, sizeVideo } = require('./media-surface');
+const { focusEmbed, controlVideo, sizeVideo, isolateSurface } = require('./media-surface');
 const alta = 'altadefinizione';
 const euro = 'eurostreaming';
 
 function findTitle(item, candidates) {
-  const matches = candidates.filter(other => other.type === item.type &&
-    normalize(other.title) === normalize(item.title) && (!item.year || !other.year || item.year === other.year));
-  const exact = matches.filter(other => item.year && item.year === other.year);
-  return (exact.length === 1 ? exact[0] : matches.length === 1 ? matches[0] : undefined)?.detailPath;
+  const { lookupTitle } = require('../public/anymine/catalog-items');
+  const title = normalize(lookupTitle(item));
+  const matches = candidates.filter(other => other?.type === item.type && typeof other.title === 'string' &&
+    normalize(lookupTitle(other)) === title);
+  const exact = matches.filter(other => item.year && String(item.year) === String(other.year));
+  const compatible = exact.length ? exact : matches.filter(other => !item.year || !other.year);
+  const paths = new Set(compatible.map(other => other.detailPath));
+  return paths.size === 1 ? [...paths][0] : undefined;
 }
 
 // Il renderer sceglie titolo, episodio e fonte. I percorsi di navigazione sono
@@ -19,26 +23,49 @@ function findTitle(item, candidates) {
 async function resolveTitle(item, sources, read) {
   if (!['film', 'tv'].includes(item?.type) || typeof item.title !== 'string' ||
       !item.title.trim() || item.title.length > 160) return { episodes: [], metadata: {} };
+  const { lookupTitle } = require('../public/anymine/catalog-items');
   const providers = item.type === 'film' ? [alta] :
     [euro, alta].filter(source => !item.source || item.source === source);
   const details = {};
-  const lists = await Promise.all(providers.map(async source => {
+  const pending = await Promise.all(providers.map(async source => {
     try {
       const current = await sources.domains.check(source);
       if (!current.ok) return [];
       const origin = providerOrigin(source, current.origin);
-      let path = item.detailPaths?.[source];
-      if (!validDetail(source, path, item.type)) {
-        const batch = await sources.browse({ source, q: item.title, type: 'all' });
-        path = findTitle(item, batch.items);
-      }
-      if (!validDetail(source, path, item.type)) return [];
       const request = source === alta ? sources.fetchText : read;
-      const response = await request(origin + path, { source, method: 'GET', maxRedirects: 0, timeout: 8500, maxBytes: 2 * 1024 * 1024 });
-      if (response.status !== 200 || sources.domains.state[source]?.origin !== origin) return [];
-      const detail = parseTitle(source, response.text, origin, path, item.type);
-      details[source] = detail;
-      return detail.episodes.map(row => ({ ...row, source, origin }));
+      const original = item.detailPaths?.[source];
+      const sameDomain = () => sources.domains.state[source]?.origin === origin;
+      async function load(path, year) {
+        const response = await request(origin + path, { source, method: 'GET', maxRedirects: 0, timeout: 8500, maxBytes: 2 * 1024 * 1024 });
+        if (!sameDomain()) return [];
+        // Le pagine trasferite si ritrovano nel catalogo, senza seguire redirect.
+        if (response.status !== 200) return [301, 302, 307, 308, 404, 410].includes(response.status) ? null : [];
+        const detail = parseTitle(source, response.text, origin, path, item.type);
+        if (item.type === 'tv' && year && detail.metadata.year && String(year) !== String(detail.metadata.year)) return null;
+        details[source] = detail;
+        return detail.episodes.length ? detail.episodes.map(row => ({ ...row, source, origin })) : null;
+      }
+      if (validDetail(source, original, item.type)) {
+        // Il percorso identificato dalla fonte prevale sull'anno di uscita locale.
+        // Per una scheda trovata per nome verifichiamo invece anche l'anno.
+        const rows = await load(original);
+        if (rows) return rows;
+      }
+      return { source, original, load, sameDomain };
+    } catch { return []; }
+  }));
+  // La scheda già nota può fornire l'anno assente nei risultati WordPress.
+  // Una sola ricerca per fonte, senza rifare la richiesta allo stesso percorso.
+  const year = item.year || details[alta]?.metadata.year || details[euro]?.metadata.year;
+  const lists = await Promise.all(pending.map(async result => {
+    if (Array.isArray(result)) return result;
+    const { source, original, load, sameDomain } = result;
+    if (!sameDomain()) return [];
+    try {
+      const batch = await sources.browse({ source, q: lookupTitle(item), type: 'all' });
+      const path = findTitle({ ...item, year }, batch.items);
+      if (path === original || !validDetail(source, path, item.type) || !sameDomain()) return [];
+      return await load(path, year) || [];
     } catch { return []; }
   }));
   const rows = new Map();
@@ -49,9 +76,20 @@ async function resolveTitle(item, sources, read) {
     if (!row.title || /^Episodio \d+$/.test(row.title)) row.title = title;
     row.targets[source] = { target, origin };
   }
+  const metadata = {};
+  for (const source of [euro, alta]) {
+    for (const [field, value] of Object.entries(details[source]?.metadata || {})) {
+      if (value == null || (typeof value === 'string' && !value.trim()) || (Array.isArray(value) && !value.length)) continue;
+      if (field === 'description' && metadata.description) {
+        const truncated = text => /(?:…|\.{3})\s*$/.test(text);
+        if (truncated(value) !== truncated(metadata.description) ? truncated(value) : value.length <= metadata.description.length) continue;
+      }
+      metadata[field] = value;
+    }
+  }
   return {
     episodes: [...rows.values()].sort((a, b) => a.season - b.season || a.episode - b.episode),
-    metadata: { ...details[euro]?.metadata, ...details[alta]?.metadata }, embed: details[alta]?.embed,
+    metadata, embed: details[alta]?.embed,
   };
 }
 
@@ -115,9 +153,12 @@ function selectEpisode(season, episode, series) {
   if (!root) return false;
   if (series) {
     const seasons = [...root.querySelectorAll('.seasons .dropdown-item')];
-    const current = seasons.find(button => button.textContent.trim().match(/\d+$/)?.[0] === String(season));
+    const current = seasons.find(button => Number(button.textContent.trim().match(/\d+$/)?.[0]) === season);
     if (current && !current.classList.contains('active')) { current.click(); return false; }
-    const choice = root.querySelector('[data-episode="' + season + '-' + episode + '"]');
+    const choice = [...root.querySelectorAll('[data-episode]')].find(button => {
+      const pair = /^(\d{1,4})-(\d{1,4})$/.exec(button.getAttribute('data-episode'));
+      return pair && Number(pair[1]) === season && Number(pair[2]) === episode;
+    });
     if (!choice) return false;
     if (!choice.classList.contains('active')) { choice.click(); return false; }
   }
@@ -149,7 +190,7 @@ function publicStream(value, frameUrl) {
 // lettore. Non azionare link, modali, verifiche o altri controlli della pagina.
 function startMedia(maxStream) {
   const video = document.querySelector(maxStream ? 'video#vjsplayer_html5_api.vjs-tech' : 'video#video');
-  if (maxStream && (!video || document.readyState !== 'complete')) return 'waiting';
+  if (document.readyState !== 'complete' || (maxStream && !video)) return 'waiting';
   if (!video || !video.paused || video.readyState > 0) return false;
   const play = maxStream ? video.closest('.video-js')?.querySelector('button.vjs-big-play-button') :
     document.querySelector('button.btn-play');
@@ -228,11 +269,15 @@ function attachOnline(win, origin, sources, read, downloads) {
   isolated.setPermissionCheckHandler(() => false);
   isolated.setPermissionRequestHandler((_contents, _permission, done) => done(false));
   isolated.on('will-download', event => event.preventDefault());
-  isolated.webRequest.onBeforeRequest(({ url }, done) => {
-    // Le pagine del lettore non devono poter interrogare il server locale dell'app.
-    done({ cancel: !/^(?:https:|blob:|data:|about:blank)/i.test(url) });
-  });
   let revision = 0, card, active;
+  isolated.webRequest.onBeforeRequest(({ url, resourceType, webContentsId }, done) => {
+    const allowed = /^(?:https:|blob:|data:|about:blank)/i.test(url);
+    // Nessun riquadro di terzi nel lettore. Il solo iframe ammesso appartiene
+    // al titolo selezionato. Il menu delle stagioni può partire dalla prima puntata.
+    const extraFrame = resourceType === 'subFrame' && url !== 'about:blank' &&
+      (!active || active.view.webContents.id !== webContentsId || !active.permitFrame?.(url));
+    done({ cancel: !allowed || extraFrame });
+  });
   const trusted = event => event.sender === owner && event.senderFrame === owner.mainFrame &&
     new URL(event.senderFrame.url).origin === origin;
   function stop() {
@@ -276,7 +321,8 @@ function attachOnline(win, origin, sources, read, downloads) {
     if (!owner.isDestroyed()) owner.send('viewer:fullscreen', enabled);
   });
   handle('fullscreen', enabled => {
-    if (typeof enabled !== 'boolean' || (enabled && !active)) return false;
+    // Anche i download usano la finestra principale, senza una vista remota attiva.
+    if (typeof enabled !== 'boolean') return false;
     return setFullscreen(enabled);
   });
   owner.on('did-start-navigation', (_event, _url, same, main) => {
@@ -316,6 +362,8 @@ function attachOnline(win, origin, sources, read, downloads) {
     const embed = card.embed;
     const route = source === euro ? euroRoute(target) : null;
     const matches = url => route ? route.media(url) : matchesMediaFrame(url, source, embed, season, episode, series);
+    current.permitFrame = url => matches(url) || (series && source === alta &&
+      card.episodes.some(part => matchesMediaFrame(url, source, embed, part.season, part.episode, true)));
     const matchesPage = url => route ? route.page(url) : safePage(url, source, target);
     const alive = () => current === active && !owner.isDestroyed() && !wc.isDestroyed();
     const send = (kind, data = {}) => {
@@ -340,7 +388,7 @@ function attachOnline(win, origin, sources, read, downloads) {
       wc.setAudioMuted(false);
       owner.focus();
     }
-    let selected = source === euro;
+    let lastSelection = 0, playerDeadline = false;
     let reading = false, started = false, triedDirect = false, direct = false;
     let currentFrame, requestedFrame, lastPosition = -1, frameReadyAt = 0;
     let resume = Number.isFinite(selection.position) && selection.position > 0 ? selection.position : 0;
@@ -391,7 +439,7 @@ function attachOnline(win, origin, sources, read, downloads) {
     });
     wc.on('before-input-event', (event, input) => {
       if (input.type !== 'keyDown' || input.isAutoRepeat || input.control || input.meta || input.alt) return;
-      if (['Escape', 'BrowserBack', ' ', 'f', 'F', 'm', 'M', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'MediaPlayPause'].includes(input.key)) {
+      if (['Escape', 'BrowserBack', ' ', 'k', 'K', 'f', 'F', 'm', 'M', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'MediaPlayPause'].includes(input.key)) {
         event.preventDefault();
         owner.focus();
         send('key', { key: input.key });
@@ -418,7 +466,8 @@ function attachOnline(win, origin, sources, read, downloads) {
       // I valori passati al frame sono soltanto operazioni note e numeri.
       const args = [action, value, resume, expected, !!route].map(v => JSON.stringify(v ?? null)).join(',');
       const code = '(() => { const result = (' + controlVideo + ')(' + args + ');' +
-        'if (result) (' + sizeVideo + ')(' + JSON.stringify(viewport || null) + '); return result; })()';
+        'if (result && !result.error) { if (!(' + isolateSurface + ')("video[data-anymine-video]")) return null;' +
+        '(' + sizeVideo + ')(' + JSON.stringify(viewport || null) + '); } return result; })()';
       return frame.executeJavaScript(code, action !== 'state');
     }
     function report(data) {
@@ -460,25 +509,33 @@ function attachOnline(win, origin, sources, read, downloads) {
       if (reading || direct || !alive() || wc.isLoadingMainFrame()) return;
       reading = true;
       try {
-        if (!selected) {
-          const code = '(' + selectEpisode + ')(' + [season, episode, series].join(',') + ')';
-          selected = await wc.executeJavaScriptInIsolatedWorld(121, [{ code }]);
-          if (!selected || !alive()) return;
-        }
         const frame = wc.mainFrame.framesInSubtree.find(f => matches(f.url));
         if (!frame) {
           hide();
+          if (!route && Date.now() - lastSelection >= 1400) {
+            lastSelection = Date.now();
+            const code = '(' + selectEpisode + ')(' + [season, episode, series].join(',') + ')';
+            await wc.executeJavaScriptInIsolatedWorld(121, [{ code }]);
+          }
           if (started && !current.timeout) current.timeout = setTimeout(fail, 12000);
           return;
         }
         if (frame !== currentFrame && frame !== wc.mainFrame) {
-          const code = '(' + focusEmbed + ')(' + JSON.stringify(frame.url) + ')';
+          const code = '(' + focusEmbed + ')(' + JSON.stringify(frame.url) + ') && (' + isolateSurface + ')("iframe[data-anymine-embed]")';
           if (!await wc.executeJavaScriptInIsolatedWorld(121, [{ code }])) return;
         }
-        // Video.js monta il pulsante prima di collegargli il comando di avvio.
-        if (route && frame !== currentFrame) frameReadyAt = Date.now() + 1800;
+        if (!alive()) return;
+        // La pagina e il video hanno tempi di avvio indipendenti. Un solo
+        // rinnovo per tentativo, anche se la pagina sostituisce il frame.
+        if (!playerDeadline) {
+          playerDeadline = true;
+          clearTimeout(current.timeout);
+          current.timeout = setTimeout(fail, 30000);
+        }
+        // I controlli possono apparire prima che siano collegati gli eventi.
+        if (frame !== currentFrame) frameReadyAt = Date.now() + (route ? 1800 : 650);
         currentFrame = frame;
-        if (route && Date.now() < frameReadyAt) return;
+        if (Date.now() < frameReadyAt) return;
         if (!started && requestedFrame !== frame) {
           const requested = await frame.executeJavaScript('(' + startMedia + ')(' + !!route + ')', true);
           if (!alive()) return;
@@ -512,7 +569,7 @@ function attachOnline(win, origin, sources, read, downloads) {
       } catch { /* Il frame può essere sostituito durante una scelta di stagione. */ }
       finally { reading = false; }
     }
-    current.timeout = setTimeout(fail, 25000);
+    current.timeout = setTimeout(fail, 30000);
     current.interval = setInterval(tick, 400);
     // Il lettore incorporato richiede il contesto della fonte. La vista nasce
     // scollegata dalla finestra e muta. Solo il video validato può essere mostrato.

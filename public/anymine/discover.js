@@ -128,6 +128,9 @@
     const daily = ['Film del giorno', 'Serie del giorno'];
     const first = category === 'all' ? [...daily, 'Top 10 titoli di oggi', 'Titoli del momento'] :
       [...daily, 'Titoli del momento', 'Inseriti di recente', 'Top 10 titoli di oggi'];
+    if (category === 'tv' && !source && window.anyDomains.preferredSource() === 'eurostreaming') {
+      first.unshift('Novità serie TV');
+    }
     const order = new Set([...first, 'Novità serie TV', 'Al cinema', 'Novità', 'Inseriti di recente', 'Film più popolari', 'Serie più popolari', ...groups.keys()]);
     const used = new Set();
     for (const name of order) {
@@ -171,7 +174,7 @@
     const retry = section.querySelector('.am-retry');
     const controller = pending = new AbortController();
     const seen = new Map();
-    const next = window.anyCatalogItems.createArchive(source ? [source] : Object.keys(sources), (provider, page) =>
+    const next = window.anyCatalogItems.createArchive(source ? [source] : catalog.providerOrder(category), (provider, page) =>
       catalog.browse({ type: category, section: filter, page, sources: [provider], signal: controller.signal }));
     async function more(retrying = false) {
       button.disabled = retry.disabled = true;
@@ -234,6 +237,9 @@
     render();
   }
 
+  document.addEventListener('anymine:playback-preference', () => {
+    if (state.view === 'discover' && !source) render();
+  });
   document.addEventListener('anymine:catalog', () => {
     if (state.view !== 'discover') return;
     if (filter === 'home') render();

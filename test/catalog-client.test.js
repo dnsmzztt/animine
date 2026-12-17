@@ -167,3 +167,17 @@ test('interrompe la risposta anche se il flusso si ferma dopo gli header', async
   await assert.rejects(pending, { code: 'ABORT_ERR' });
   assert.ok(cancelled);
 });
+
+test('un reset di rete consente un solo nuovo GET entro la scadenza iniziale', async () => {
+  const { read, calls } = client(() => {
+    if (calls.length === 2) return new Response('ok');
+    throw new Error('net::ERR_CONNECTION_RESET');
+  });
+  assert.equal((await read(defaults.eurostreaming)).text, 'ok');
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].init.signal, calls[1].init.signal);
+  await assert.rejects(read(alta), /CONNECTION_RESET/);
+  assert.equal(calls.length, 4);
+  await assert.rejects(read(euro + '/search-route', { method: 'POST', body: JSON.stringify(search) }), /CONNECTION_RESET/);
+  assert.equal(calls.length, 5);
+});

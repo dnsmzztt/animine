@@ -4,25 +4,23 @@
 (() => {
   const selected = new Map();
   const labels = { film: 'Film', tv: 'Serie TV', anime: 'Anime' };
-  const sources = { unity: 'AnimeUnity', saturn: 'AnimeSaturn', altadefinizione: 'AltaDefinizione', eurostreaming: 'Eurostreaming' };
   const key = item => JSON.stringify([item.type, item.title, item.year]);
   const plus = '<svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg>';
   const info = '<svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/></svg>';
 
   function caption(item) {
-    const providers = item.sources?.length ? item.sources : [item.source];
-    const origin = providers.map(provider => sources[provider]).filter(Boolean).join(' e ');
-    const fields = [labels[item.type], item.year, origin].filter(Boolean);
+    const origin = window.anyCatalog.sourceBadges(item, '', true);
+    const fields = [labels[item.type], item.year].filter(Boolean);
     const genres = item.genres?.length ? item.genres : item.genre;
     const genre = Array.isArray(genres)
       ? genres.map(value => typeof value === 'string' ? value : value?.name).filter(Boolean).slice(0, 3).join(' · ')
       : genres;
     const rating = item.rating && Number.isFinite(Number(item.rating))
       ? '<span class="as-rating">' + icon('star-filled') + esc(String(item.rating).replace('.', ',')) + '</span>' : '';
-    const title = item.title.trim();
+    const title = window.anyCatalogItems.lookupTitle(item).trim();
     const plot = item.description || item.plot;
     return `
-      <div class="as-byline">${fields.map(field => '<span>' + esc(field) + '</span>').join('')}</div>
+      <div class="as-byline">${fields.map(field => '<span>' + esc(field) + '</span>').join('')}${origin}</div>
       <h1 title="${esc(title)}">${esc(title)}</h1>
       ${rating || genre ? '<div class="as-facts">' + rating + esc(genre || '') + '</div>' : ''}
       ${plot ? '<p>' + esc(plot) + '</p>' : ''}`;

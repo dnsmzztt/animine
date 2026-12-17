@@ -227,6 +227,7 @@
     const radio = event.target;
     if (!radio.checked || !playbackSources.includes(radio.value)) return;
     playbackSource = radio.value;
+    document.dispatchEvent(new CustomEvent('anymine:playback-preference'));
     const warning = find('#any-playback-warning');
     try {
       localStorage.setItem(playbackKey, playbackSource);
@@ -293,7 +294,7 @@
     preferredSource: () => playbackSource,
     open(preferredSource) {
       const preferred = preferredSource === 'catalog'
-        ? (['altadefinizione', 'eurostreaming'].includes(selected) ? selected : 'altadefinizione')
+        ? (['altadefinizione', 'eurostreaming'].includes(selected) ? selected : playbackSource)
         : preferredSource;
       choose(Object.hasOwn(providers, preferred) ? preferred : state.source);
       if (!modal.open) modal.showModal();
