@@ -1,7 +1,6 @@
 'use strict';
 
 const { app, BrowserWindow, dialog, ipcMain, Menu } = require('electron');
-const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { productName, anyminePreview = false } = require('../package.json');
@@ -10,16 +9,7 @@ const windows = process.platform === 'win32';
 const port = anyminePreview ? 18788 : 18787;
 const updatesEnabled = !anyminePreview && app.isPackaged && (windows || process.platform === 'darwin');
 app.setName(productName);
-// Mantieni la stessa origine e lo stesso profilo delle installazioni AniMine.
-// La copia di prova usa invece una cartella separata e una porta dedicata.
-if (!anyminePreview && !app.commandLine.hasSwitch('user-data-dir')) {
-  const legacy = path.join(app.getPath('appData'), 'AniMine');
-  if (fs.existsSync(legacy)) {
-    app.setPath('userData', legacy);
-    app.setPath('sessionData', legacy);
-  }
-}
-if (windows) app.setAppUserModelId('it.animine.desktop');
+if (windows) app.setAppUserModelId('it.anymine.desktop');
 let mainWindow;
 let server;
 const windows11 = windows && Number(os.release().split('.')[2]) >= 22000;
@@ -45,10 +35,10 @@ function syncWindowCorners(win) {
 }
 
 async function openLibrary() {
-  process.env.ANIMINE_DATA_DIR ||= path.join(app.getPath('userData'), 'library');
+  process.env.ANYMINE_DATA_DIR ||= path.join(app.getPath('userData'), 'library');
   // I download stanno nel profilo utente, fuori dall'app: sopravvivono agli aggiornamenti.
-  process.env.ANIMINE_BUILD = 'desktop';
-  process.env.ANIMINE_DOWNLOADS_DIR ||= path.join(app.getPath('userData'), 'downloads');
+  process.env.ANYMINE_BUILD = 'desktop';
+  process.env.ANYMINE_DOWNLOADS_DIR ||= path.join(app.getPath('userData'), 'downloads');
   ipcMain.handle('downloads:choose-folder', async event => {
     if (!mainWindow || event.sender !== mainWindow.webContents) return null;
     const result = await dialog.showOpenDialog(mainWindow, {
@@ -81,14 +71,14 @@ async function openLibrary() {
     ...(windows && {
       titleBarStyle: 'hidden', roundedCorners: true, frame: false, thickFrame: true,
       titleBarOverlay: { color: windowBackground, symbolColor: '#abb3c6', height: 36 },
-      autoHideMenuBar: true, icon: path.join(__dirname, 'AniMine.ico'),
+      autoHideMenuBar: true, icon: path.join(__dirname, 'AnyMine.ico'),
     }),
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false,
-      additionalArguments: ['--anymine-catalog', ...(updatesEnabled ? ['--animine-updates'] : [])],
+      additionalArguments: ['--anymine-catalog', ...(updatesEnabled ? ['--anymine-updates'] : [])],
       preload: path.join(__dirname, 'preload.js') },
   });
   if (updatesEnabled) require('./updater').attachUpdater({ app, ipcMain, win: mainWindow, origin });
-  require('./online-player').attachOnline(mainWindow, origin, require('../sources'), catalogClient);
+  require('./online-player').attachOnline(mainWindow, origin, require('../sources'), catalogClient, server.downloads);
   if (windows11) syncWindowCorners(mainWindow);
   mainWindow.once('ready-to-show', () => mainWindow.show());
   if (windows) mainWindow.removeMenu();
@@ -110,12 +100,15 @@ async function openLibrary() {
   if (updatesEnabled) {
     const installer = require('./update-installer');
     installer.confirmStartup(app.getVersion());
-    setTimeout(() => installer.cleanupStages(), 30000).unref();
+    // Le cartelle Documenti e Scrivania possono richiedere un'autorizzazione
+    // macOS. Una semplice apertura dell'app non deve enumerarle.
+    if (windows) setTimeout(() => installer.cleanupStages(), 30000).unref();
   }
 }
 
 async function start() {
   const seed = anyminePreview ? require('./preview-profile')(app) : null;
+  const migrate = anyminePreview ? null : require('./profile')(app);
   if (!app.requestSingleInstanceLock()) return app.quit();
   app.on('second-instance', () => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
@@ -123,6 +116,7 @@ async function start() {
     mainWindow.focus();
   });
   app.on('window-all-closed', () => { server?.close(); app.quit(); });
+  if (migrate) await migrate(port);
   await app.whenReady();
   seed?.();
   await openLibrary();

@@ -6,18 +6,71 @@ const { EventEmitter } = require('node:events');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
-const { createUpdater, attachUpdater } = require('../desktop/updater');
-const { createInstaller, cleanupStages } = require('../desktop/update-installer');
+const { createUpdater, attachUpdater, updateArchitecture } = require('../desktop/updater');
+const { createInstaller, cleanupStages, activeStage, matchesMacBinary } = require('../desktop/update-installer');
 
 const asset = { version: '0.6.0', url: 'https://example.test/never-sent' };
 const current = '0.5.0';
 
+test('la ricerca e la verifica usano la stessa architettura, con migrazione solo da Rosetta su Mac', async () => {
+  for (const [platform, arch, translated, target] of [
+    ['darwin', 'x64', true, 'arm64'],
+    ['darwin', 'x64', false, 'x64'],
+    ['darwin', 'arm64', false, 'arm64'],
+    ['win32', 'x64', true, 'x64'],
+    ['win32', 'arm64', false, 'arm64'],
+  ]) {
+    const calls = [];
+    const app = { runningUnderARM64Translation: translated };
+    const updater = createUpdater({
+      current, app, runtime: { platform, arch }, notify() {}, quit: () => assert.fail(),
+      lookup: async (...args) => { calls.push(args); return asset; },
+      installer: () => ({
+        async prepare(selected, progress, chosen) { calls.push([selected, chosen]); },
+        discard() {},
+      }),
+    });
+    assert.equal((await updater.check()).phase, 'available');
+    app.runningUnderARM64Translation = !translated;
+    assert.equal((await updater.download()).phase, 'ready');
+    assert.deepEqual(calls, [[current, platform, target], [asset, target]]);
+    updater.dispose();
+  }
+});
+
+test('sui Mac x64 senza flag di Electron accetta solo una risposta hardware esplicita', async () => {
+  const runtime = { platform: 'darwin', arch: 'x64' };
+  const query = value => updateArchitecture({}, runtime, async (file, args, options) => {
+    assert.equal(file, '/usr/sbin/sysctl');
+    assert.deepEqual(args, ['-n', 'hw.optional.arm64']);
+    assert.ok(options.timeout > 0 && options.maxBuffer > 0);
+    return { stdout: value };
+  });
+  assert.equal(await query('1\n'), 'arm64');
+  assert.equal(await query('0\n'), 'x64');
+  for (const value of ['', '1x', '2']) await assert.rejects(query(value), /processore/);
+  await assert.rejects(updateArchitecture({}, runtime, async () => { throw new Error('Timeout'); }), /processore/);
+});
+
+test('la verifica Mac richiede un eseguibile Mach-O per la CPU selezionata', () => {
+  const apple = 'Mach-O 64-bit executable arm64';
+  const intel = 'Mach-O 64-bit executable x86_64';
+  assert.ok(matchesMacBinary(apple, 'arm64'));
+  assert.ok(matchesMacBinary(intel, 'x64'));
+  assert.ok(matchesMacBinary('Mach-O universal binary\nAnyMine (for architecture arm64):\t' + apple, 'arm64'));
+  assert.equal(matchesMacBinary(apple, 'x64'), false);
+  assert.equal(matchesMacBinary(intel, 'arm64'), false);
+  assert.equal(matchesMacBinary(intel, 'unknown'), false);
+  assert.equal(matchesMacBinary(apple + 'e', 'arm64'), false);
+  assert.equal(matchesMacBinary('ASCII text arm64', 'arm64'), false);
+});
+
 test('impedisce di sostituire l’app se contiene la libreria personalizzata', t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'anymine-installer-'));
-  const old = process.env.ANIMINE_DATA_DIR;
+  const old = process.env.ANYMINE_DATA_DIR;
   t.after(() => {
-    if (old === undefined) delete process.env.ANIMINE_DATA_DIR;
-    else process.env.ANIMINE_DATA_DIR = old;
+    if (old === undefined) delete process.env.ANYMINE_DATA_DIR;
+    else process.env.ANYMINE_DATA_DIR = old;
     fs.rmSync(root, { force: true, recursive: true });
   });
   const mac = process.platform === 'darwin';
@@ -25,10 +78,10 @@ test('impedisce di sostituire l’app se contiene la libreria personalizzata', t
   const executable = path.join(dir, mac ? 'Contents/MacOS/AnyMine' : 'AnyMine.exe');
   const library = path.join(dir, 'library');
   fs.mkdirSync(library, { recursive: true });
-  process.env.ANIMINE_DATA_DIR = library;
+  process.env.ANYMINE_DATA_DIR = library;
   assert.throws(() => createInstaller(executable), /Sposta la libreria/);
   assert.deepEqual(fs.readdirSync(root), [path.basename(dir)]);
-  process.env.ANIMINE_DATA_DIR = dir + '-data';
+  process.env.ANYMINE_DATA_DIR = dir + '-data';
   createInstaller(executable).discard();
   assert.deepEqual(fs.readdirSync(root), [path.basename(dir)]);
 });
@@ -108,7 +161,7 @@ test('se l’avvio dell’installazione fallisce, si può riprovare senza scaric
   assert.deepEqual(calls, ['download', 'start', 'start', 'quit']);
 });
 
-test('dopo un avvio riuscito rimuove solo le copie di aggiornamento vecchie', t => {
+test('la pulizia asincrona rimuove solo le copie di aggiornamento vecchie', async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'anymine-stages-'));
   t.after(() => fs.rmSync(root, { force: true, recursive: true }));
   const mac = process.platform === 'darwin';
@@ -123,7 +176,7 @@ test('dopo un avvio riuscito rimuove solo le copie di aggiornamento vecchie', t 
     fs.utimesSync(stage, time, time);
   };
   make('.anymine-update-Old123', 120);
-  make('.animine-update-Old123', 120);
+  make('.other-update-Old123', 120);
   make('.anymine-update-New123', 5);
   make('.anymine-update-toolong1', 120);
   make('Downloads', 120);
@@ -131,9 +184,13 @@ test('dopo un avvio riuscito rimuove solo le copie di aggiornamento vecchie', t 
   const link = path.join(root, '.anymine-update-Link12');
   const time = new Date(now - 120 * 60000);
   fs.lutimesSync(link, time, time);
-  cleanupStages(executable, now);
+  const before = fs.readdirSync(root);
+  const pending = cleanupStages(executable, now);
+  assert.equal(typeof pending.then, 'function');
+  assert.deepEqual(fs.readdirSync(root), before);
+  await pending;
   assert.deepEqual(fs.readdirSync(root).sort(),
-    ['.animine-update-Old123', '.anymine-update-Link12', '.anymine-update-New123',
+    ['.other-update-Old123', '.anymine-update-Link12', '.anymine-update-New123',
       '.anymine-update-toolong1', 'Downloads', path.basename(dir)].sort());
 });
 
@@ -165,4 +222,17 @@ test('solo la pagina principale di AnyMine può chiedere aggiornamenti al proces
   frame.url = 'https://example.test/';
   assert.throws(() => handlers['updates:install']({ sender: webContents, senderFrame: frame }), /non consentita/);
   app.emit('will-quit');
+});
+
+test('Windows conferma anche un aggiornamento avviato dalla 0.7.0 solo per una cartella valida', () => {
+  const { previousName } = require('../public/profile-migration');
+  const current = '.anymine-update-ABC234';
+  const previous = '--' + previousName.toLowerCase() + '-update=';
+  for (const platform of ['darwin', 'win32']) {
+    assert.equal(activeStage(['--anymine-update=' + current], platform), current);
+    assert.equal(activeStage(['--anymine-update=../' + current], platform), undefined);
+  }
+  assert.equal(activeStage([previous + current], 'win32'), current);
+  assert.equal(activeStage([previous + '../' + current], 'win32'), undefined);
+  assert.equal(activeStage([previous + current], 'darwin'), undefined);
 });

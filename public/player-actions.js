@@ -1,10 +1,10 @@
 'use strict';
 
-/* global $, $$, state, api, fmtTime, finishEpisode, EpisodeTiming */
+/* global $, $, playbackMedia, state, api, fmtTime, finishEpisode, EpisodeTiming */
 
 function timingKey(p) {
   const language = p.version?.language || p.item.editions?.[0] || 'default';
-  return 'animine:timing:' + p.animeKey + ':' + language;
+  return 'anymine:timing:' + p.animeKey + ':' + language;
 }
 
 function savedTimings(p) {
@@ -13,9 +13,9 @@ function savedTimings(p) {
 }
 
 async function loadEpisodeTimings(p) {
-  const duration = $('#player').duration;
+  const duration = playbackMedia().duration;
   if (!Number.isFinite(duration) || duration <= 0) return;
-  const malId = state.detail.malId;
+  const malId = p.catalog ? null : state.detail.malId;
   const episode = String(p.ep.number);
   p.timedDuration = duration;
   const saved = savedTimings(p);
@@ -26,7 +26,7 @@ async function loadEpisodeTimings(p) {
   const complete = intro && native.some(s => s.type === 'ed') &&
     (intro.start < 5 || native.some(s => s.type === 'recap'));
   p.lookupPending = Boolean(!complete && malId && /^\d+(?:\.\d+)?$/.test(episode) &&
-    localStorage.getItem('animine:aniskip') !== 'off');
+    localStorage.getItem('anymine:aniskip') !== 'off');
   function apply(community) {
     // Non anticipare una sigla usando i tempi della serie mentre attendiamo quelli dell'episodio.
     p.segments = EpisodeTiming.segments(duration, native, community, p.lookupPending ? null : saved);
@@ -49,13 +49,13 @@ async function loadEpisodeTimings(p) {
 }
 
 function updateEpisodeActions(p) {
-  const video = $('#player');
+  const video = playbackMedia();
   const { currentTime: time, duration } = video;
-  if (state.player !== p || !p.ready || $('.player-dock').inert || !Number.isFinite(duration) || duration <= 0) return;
+  if (state.player !== p || (p.catalog && p.item.type === 'film') || !p.ready || $('.player-dock').inert || !Number.isFinite(duration) || duration <= 0) return;
   const active = p.segments.find(s => time >= s.start && time < s.end);
   const outro = p.segments.find(s => s.type === 'ed');
   const inOutro = active?.type === 'ed';
-  const hasNext = p.idx < p.epList.length - 1;
+  const hasNext = p.hasNext !== false && p.idx < p.epList.length - 1;
   const canAdvance = hasNext && !p.stay && $('#auto-next').checked;
   const isIntro = active && active.type !== 'ed';
   const left = duration - time;
@@ -63,7 +63,7 @@ function updateEpisodeActions(p) {
 
   // Un ritorno volontario dentro la sigla deve permettere di guardarla.
   if (isIntro && p.rewindTarget >= active.start && p.rewindTarget < active.end) p.autoSkipped.add(active.type);
-  if (isIntro && !interacting && !video.paused && localStorage.getItem('animine:auto-intro') === 'on' &&
+  if (isIntro && !interacting && !video.paused && localStorage.getItem('anymine:auto-intro') === 'on' &&
       !p.autoSkipped.has(active.type)) {
     p.autoSkipped.add(active.type);
     video.currentTime = active.end;
@@ -91,7 +91,7 @@ function updateEpisodeActions(p) {
   const stay = $('#stay-here');
   const seconds = $('#next-seconds');
   actions.hidden = !showNext && p.skipTo === null;
-  actions.classList.toggle('persistent', Boolean(isIntro || skipOutro || (fallback && time < 20) ||
+  actions.classList.toggle('persistent', Boolean(isIntro || skipOutro || (fallback && time < 20 && !p.mediaAdapter) ||
     (showNext && !p.stay && (countdown || left <= 20 || (inOutro && time < outro.start + 20)))));
   skip.hidden = p.skipTo === null;
   if (!skip.hidden) {
@@ -105,7 +105,7 @@ function updateEpisodeActions(p) {
   if (seconds.textContent !== remaining) seconds.textContent = remaining;
   if (countdown) next.style.setProperty('--elapsed', 1 - countdown.left / EpisodeTiming.delay);
   if (actions.contains(document.activeElement) && (actions.hidden || document.activeElement.hidden)) {
-    video.focus({ preventScroll: true });
+    $('#player').focus({ preventScroll: true });
   }
 }
 
@@ -121,24 +121,25 @@ function inputTime(seconds) {
   return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
 }
 
-function initEpisodeActions(video) {
+function initEpisodeActions(element) {
   const dialog = $('#timing-dialog');
   const autoNext = $('#auto-next');
   const fields = [$('#intro-start'), $('#intro-end'), $('#outro-start'), $('#outro-end')];
-  autoNext.checked = localStorage.getItem('animine:auto-next') !== 'off';
+  autoNext.checked = localStorage.getItem('anymine:auto-next') !== 'off';
   autoNext.onchange = () => {
-    localStorage.setItem('animine:auto-next', autoNext.checked ? 'on' : 'off');
-    if (state.player) {
+    localStorage.setItem('anymine:auto-next', autoNext.checked ? 'on' : 'off');
+    if (state.player && (!state.player.catalog || state.player.item.type === 'tv')) {
       state.player.stay = false;
       updateEpisodeActions(state.player);
     }
   };
   $('#skip-intro').onclick = () => {
+    const video = playbackMedia();
     const p = state.player;
     if (!p?.ready || p.skipTo == null) return;
     p.jumped = true;
     video.currentTime = Math.min(video.duration, p.skipTo);
-    video.focus({ preventScroll: true });
+    element.focus({ preventScroll: true });
   };
   $('#nav-next').onclick = () => finishEpisode(state.player, true);
   $('#stay-here').onclick = () => {
@@ -146,21 +147,22 @@ function initEpisodeActions(video) {
     if (!p) return;
     p.stay = true;
     updateEpisodeActions(p);
-    video.focus({ preventScroll: true });
+    element.focus({ preventScroll: true });
   };
 
   let editing, resume, initialTimes;
   for (const button of $$('.timing-open')) {
     button.onclick = () => {
+      const video = playbackMedia();
       const p = state.player;
       if (!p?.ready || !Number.isFinite(video.duration)) return;
       editing = p;
       resume = !video.paused;
       video.pause();
       const saved = savedTimings(p);
-      $('#auto-intro').checked = localStorage.getItem('animine:auto-intro') === 'on';
+      $('#auto-intro').checked = localStorage.getItem('anymine:auto-intro') === 'on';
       $('#timing-auto-next').checked = autoNext.checked;
-      $('#use-aniskip').checked = localStorage.getItem('animine:aniskip') !== 'off';
+      $('#use-aniskip').checked = localStorage.getItem('anymine:aniskip') !== 'off';
       const outro = EpisodeTiming.savedOutro(video.duration, saved);
       const values = [saved?.start, saved?.end, outro.start, outro.end];
       fields.forEach((field, i) => {
@@ -175,17 +177,17 @@ function initEpisodeActions(video) {
   }
   for (const button of $$('[data-time]')) {
     button.onclick = () => {
-      $('#' + button.dataset.time).value = inputTime(video.currentTime);
+      $('#' + button.dataset.time).value = inputTime(playbackMedia().currentTime);
     };
   }
   $('#timing-close').onclick = () => dialog.close();
   $('#timing-reset').onclick = () => fields.forEach(field => { field.value = ''; });
   dialog.addEventListener('close', () => {
     if (editing && editing === state.player) {
-      video.focus({ preventScroll: true });
+      element.focus({ preventScroll: true });
       // In pausa non arriverà un timeupdate quando si chiude il pannello.
       updateEpisodeActions(editing);
-      if (resume) video.play().catch(() => {});
+      if (resume) playbackMedia().play().catch(() => {});
     }
     editing = null;
   });
@@ -195,7 +197,7 @@ function initEpisodeActions(video) {
     const changed = fields.some((field, i) => field.value.trim() !== initialTimes[i]);
     const [from, end, outroStart, outroEnd] = fields.map(field => EpisodeTiming.parseTime(field.value));
     const start = from ?? 0;
-    const duration = video.duration;
+    const duration = playbackMedia().duration;
     const error = $('#timing-error');
     if ([start, end, outroStart, outroEnd].some(Number.isNaN)) {
       error.textContent = 'Scrivi i tempi in minuti e secondi, ad esempio 1:30.';
@@ -220,8 +222,8 @@ function initEpisodeActions(video) {
         if (end || outro) localStorage.setItem(timingKey(editing), JSON.stringify({ duration, start, end, outro }));
         else localStorage.removeItem(timingKey(editing));
       }
-      localStorage.setItem('animine:auto-intro', $('#auto-intro').checked ? 'on' : 'off');
-      localStorage.setItem('animine:aniskip', $('#use-aniskip').checked ? 'on' : 'off');
+      localStorage.setItem('anymine:auto-intro', $('#auto-intro').checked ? 'on' : 'off');
+      localStorage.setItem('anymine:aniskip', $('#use-aniskip').checked ? 'on' : 'off');
       if (autoNext.checked !== $('#timing-auto-next').checked) {
         autoNext.checked = $('#timing-auto-next').checked;
         autoNext.onchange();

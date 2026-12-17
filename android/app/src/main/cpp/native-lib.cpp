@@ -26,7 +26,7 @@ void redirectOutput(const char *path) {
 }  // namespace
 
 extern "C" JNIEXPORT jint JNICALL
-Java_it_animine_app_NodeRuntime_startNode(JNIEnv *env, jclass, jstring logPath, jobjectArray arguments) {
+Java_it_anymine_app_NodeRuntime_startNode(JNIEnv *env, jclass, jstring logPath, jobjectArray arguments) {
     // libuv vuole tutti gli argomenti in un unico blocco di memoria contiguo.
     jsize count = env->GetArrayLength(arguments);
     std::vector<std::string> values;

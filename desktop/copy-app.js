@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const styles = ['style', 'player', 'domains', 'discover', 'search', 'spotlight', 'online'];
-const scripts = ['player', 'domains', 'catalog-items', 'progress', 'online', 'catalog', 'search', 'spotlight', 'discover', 'app'];
+const scripts = ['player', 'domains', 'catalog-items', 'progress', 'online', 'catalog', 'episode-news', 'search', 'spotlight', 'discover', 'app'];
 
 // Una sola pagina per le due app desktop e per Electron in sviluppo.
 // Il server web e Android continuano a usare la pagina base.
@@ -30,8 +30,8 @@ function copyApp(bundle, extraFiles = [], preview = false) {
   const examples = new Set(['library.js', 'art.jpg'].map(file => path.join(root, 'public/anymine', file)));
   for (const name of [
     'package.json', 'server.js', 'sources.js', 'source-domains.js', 'source-pools.json', 'catalog-parser.js', 'store.js', 'downloads',
-    'desktop/catalog-client.js', 'desktop/online-player.js', 'preview-browse.js', 'preview-details.js',
-    'desktop/main.js', 'desktop/preload.js', 'desktop/updater.js', 'desktop/update-feed.js',
+    'desktop/catalog-client.js', 'desktop/online-player.js', 'desktop/media-surface.js', 'desktop/player-fullscreen.js', 'preview-browse.js', 'preview-details.js',
+    'desktop/main.js', 'desktop/profile.js', 'desktop/preload.js', 'desktop/updater.js', 'desktop/update-feed.js',
     'desktop/update-installer.js', 'public', ...extraFiles,
   ]) {
     fs.cpSync(path.join(root, name), path.join(bundle, name), {

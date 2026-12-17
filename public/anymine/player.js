@@ -3,6 +3,74 @@
 (() => {
   // Solo i progressi sono persistenti. I file scelti restano nella memoria di questa finestra.
   const files = new Map();
+  const formats = 'video/*,.m4v,.mkv,.webm,.mov,.ogv,.avi';
+  function sameFile(previous, file) {
+    return !previous || (previous.name === file.name && previous.size === file.size &&
+      previous.lastModified === file.lastModified);
+  }
+
+  let pending = null;
+  let active = null;
+  function choose(selection, video) {
+    pending = { selection, resume: video && !video.paused ? video : null, src: video?.currentSrc };
+    video?.pause();
+    input.value = '';
+    input.click();
+  }
+  function bindInput(input) {
+    input.oncancel = () => {
+      const current = pending;
+      pending = null;
+      if (current?.resume && current.resume.currentSrc === current.src) current.resume.play().catch(() => {});
+    };
+    input.onchange = () => {
+      const selection = pending?.selection;
+      const file = input.files[0];
+      pending = null;
+      input.value = '';
+      if (selection && file) play(selection, file);
+    };
+  }
+  function open(selection) {
+    const file = files.get(selection.key);
+    if (file) play(selection, file);
+    else choose(selection);
+  }
+  function play(selection, file) {
+    if (!selection.catalog) return playSample(selection, file);
+    const { item, episode, key, next } = selection;
+    window.anyOnline.openFile({
+      item, row: episode, next, file, resume: sameFile(files.get(key), file),
+      change: () => choose(selection, document.querySelector('#player')),
+      loaded: () => files.set(key, file),
+      failed: () => { if (files.get(key) === file) files.delete(key); },
+    });
+  }
+  window.anyPlayer = {
+    openCatalog(item, episode, next) {
+      const key = JSON.stringify([window.anyCatalogItems.identity(item), episode.season, episode.episode]);
+      open({ item, episode, key, next, catalog: true });
+    },
+    close() {
+      pending = null;
+      if (active) closeSample();
+      window.anyOnline?.close();
+    },
+  };
+
+  let input;
+  if (!window.anyLibrary) {
+    input = document.createElement('input');
+    input.type = 'file';
+    input.id = 'any-file';
+    input.accept = formats;
+    input.hidden = true;
+    document.body.append(input);
+    bindInput(input);
+    return;
+  }
+
+  // Solo la build di anteprima comprende la libreria di esempi.
   const keyFor = (item, number) => item.id + ':' + number;
   const dialog = document.createElement('dialog');
   dialog.id = 'any-player';
@@ -20,18 +88,17 @@
         <svg class="ico" aria-hidden="true"><use href="/icons.svg#arrows-exchange"/></svg>
         Cambia file
       </button>
-      <input id="any-file" type="file" accept="video/*,.m4v,.mkv,.webm,.mov,.ogv,.avi" hidden>
+      <input id="any-file" type="file" accept="${formats}" hidden>
     </header>
     <div class="any-screen">
       <p id="any-player-message" role="status" hidden></p>
     </div>`;
   document.body.append(dialog);
-  const input = dialog.querySelector('#any-file');
+  input = dialog.querySelector('#any-file');
+  bindInput(input);
   const screen = dialog.querySelector('.any-screen');
   const message = dialog.querySelector('#any-player-message');
   const change = dialog.querySelector('#any-change-file');
-  let active = null;
-  let pending = null;
 
   function save() {
     if (!active) return;
@@ -40,12 +107,7 @@
     if (video.error || video.seeking || !Number.isFinite(duration) || duration <= 0 ||
         (!currentTime && !ended) || (currentTime === active.lastTime && ended === active.lastEnded)) return;
     const position = Math.min(currentTime, duration);
-    if (active.catalog) {
-      window.anyProgress.save(item, { season: episode.season, episode: episode.episode, position,
-        duration, completed: ended, next: active.next });
-    } else {
-      window.anyLibrary.saveProgress(item.id, episode.number, position, duration, ended);
-    }
+    window.anyLibrary.saveProgress(item.id, episode.number, position, duration, ended);
     active.lastTime = currentTime;
     active.lastEnded = ended;
     active.writtenAt = performance.now();
@@ -63,7 +125,7 @@
     URL.revokeObjectURL(url);
   }
 
-  function close() {
+  function closeSample() {
     pending = null;
     if (!active) return;
     release();
@@ -71,7 +133,7 @@
     document.dispatchEvent(new CustomEvent('anymine:player-closed'));
   }
 
-  function play(selection, file) {
+  function playSample(selection, file) {
     release();
     const { item, episode, key } = selection;
     const video = document.createElement('video');
@@ -95,13 +157,11 @@
       if (active?.video !== video) return;
       const previous = files.get(key);
       files.set(key, file);
-      const saved = selection.catalog ? window.anyProgress.get(item, episode.season, episode.episode)
-        : window.anyLibrary.progress(item.id, episode.number);
+      const saved = window.anyLibrary.progress(item.id, episode.number);
       // I minuti illustrativi dell'anteprima non appartengono al video scelto.
-      if (saved && (selection.catalog || saved.played) && !saved.completed && saved.position > 0 && saved.position < video.duration &&
+      if (saved?.played && !saved.completed && saved.position > 0 && saved.position < video.duration &&
           Math.abs(saved.duration - video.duration) < 0.05 &&
-          (!previous || (previous.name === file.name && previous.size === file.size &&
-            previous.lastModified === file.lastModified))) {
+          sameFile(previous, file)) {
         video.currentTime = saved.position;
       }
     };
@@ -123,54 +183,25 @@
     video.play().catch(() => { /* Rimangono disponibili i controlli nativi o l’avviso di errore. */ });
   }
 
-  function choose(selection) {
-    pending = { selection, resume: active && !active.video.paused };
-    active?.video.pause();
-    input.value = '';
-    input.click();
-  }
-  input.oncancel = () => {
-    if (pending?.resume) active?.video.play().catch(() => {});
-    pending = null;
-  };
-  input.onchange = () => {
-    const file = input.files[0];
-    input.value = '';
-    if (pending && file) play(pending.selection, file);
-    pending = null;
-  };
   change.onclick = () => {
-    const { item, episode, key, catalog, next } = active;
-    choose({ item, episode, key, catalog, next });
+    const { item, episode, key, video } = active;
+    choose({ item, episode, key }, video);
   };
-  dialog.querySelector('#any-back').onclick = close;
+  dialog.querySelector('#any-back').onclick = closeSample;
   dialog.oncancel = event => {
     event.preventDefault();
-    close();
+    closeSample();
   };
-  dialog.onclose = () => { if (!dialog.open) close(); };
+  dialog.onclose = () => { if (!dialog.open) closeSample(); };
   dialog.onkeydown = event => {
     event.stopPropagation();
-    if (event.key === 'BrowserBack') { event.preventDefault(); close(); }
+    if (event.key === 'BrowserBack') { event.preventDefault(); closeSample(); }
   };
   document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
-  window.addEventListener('pagehide', close);
-  function open(selection) {
-    const file = files.get(selection.key);
-    if (file) play(selection, file);
-    else choose(selection);
-  }
-  window.anyPlayer = {
-    has: (item, number) => files.has(keyFor(item, number)),
-    open(item, number) {
-      const episode = item.episodes.find(ep => ep.number === Number(number));
-      if (!episode) return;
-      open({ item, episode, key: keyFor(item, episode.number) });
-    },
-    openCatalog(item, episode, next) {
-      const key = JSON.stringify([window.anyCatalogItems.identity(item), episode.season, episode.episode]);
-      open({ item, episode, key, next, catalog: true });
-    },
-    close,
+  window.addEventListener('pagehide', closeSample);
+  window.anyPlayer.has = (item, number) => files.has(keyFor(item, number));
+  window.anyPlayer.open = (item, number) => {
+    const episode = item.episodes.find(ep => ep.number === Number(number));
+    if (episode) open({ item, episode, key: keyFor(item, episode.number) });
   };
 })();

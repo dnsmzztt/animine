@@ -1,6 +1,6 @@
 'use strict';
 
-// Genera public/icons.svg con le sole icone Tabler usate da AniMine.
+// Genera public/icons.svg con le sole icone Tabler usate da AnyMine.
 // Uso: npm run icons (dopo aver aggiunto un nome all'elenco).
 const fs = require('node:fs');
 const path = require('node:path');

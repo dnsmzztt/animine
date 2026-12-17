@@ -1,4 +1,4 @@
-package it.animine.app;
+package it.anymine.app;
 
 import android.content.Context;
 import android.content.pm.PackageInfo;
@@ -21,7 +21,7 @@ import java.security.SecureRandom;
  * Node si può avviare una sola volta per processo: l'istanza resta viva finché vive l'app.
  */
 public final class NodeRuntime {
-    private static final String TAG = "AniMine";
+    private static final String TAG = "AnyMine";
     private static final String PROJECT = "nodejs-project";
     private static NodeRuntime instance;
 
@@ -122,7 +122,7 @@ public final class NodeRuntime {
         HttpURLConnection connection = (HttpURLConnection) new URL(baseUrl() + path).openConnection();
         connection.setConnectTimeout(2000);
         connection.setReadTimeout(5000);
-        connection.setRequestProperty("x-animine-token", token);
+        connection.setRequestProperty("x-anymine-token", token);
         return connection;
     }
 
@@ -163,7 +163,7 @@ public final class NodeRuntime {
                 Log.e(TAG, "Avvio di Node non riuscito", error);
                 failure = "Avvio non riuscito: " + error.getMessage();
             }
-        }, "animine-node", 16 * 1024 * 1024);
+        }, "anymine-node", 16 * 1024 * 1024);
         thread.setDaemon(true);
         thread.start();
     }

@@ -16,7 +16,7 @@ const marker = path.join(target, 'VERSION');
 
 function get(url, redirects = 5) {
   return new Promise((resolve, reject) => {
-    https.get(url, { headers: { 'User-Agent': 'animine-build' } }, res => {
+    https.get(url, { headers: { 'User-Agent': 'anymine-build' } }, res => {
       if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location && redirects > 0) {
         res.resume();
         resolve(get(new globalThis.URL(res.headers.location, url).toString(), redirects - 1));

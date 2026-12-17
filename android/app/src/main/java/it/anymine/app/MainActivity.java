@@ -1,4 +1,4 @@
-package it.animine.app;
+package it.anymine.app;
 
 import android.Manifest;
 import android.annotation.SuppressLint;
@@ -72,9 +72,9 @@ public class MainActivity extends Activity {
         settings.setSupportZoom(false);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
-        settings.setUserAgentString(settings.getUserAgentString() + " AniMineAndroid/" + BuildConfig.VERSION_NAME);
+        settings.setUserAgentString(settings.getUserAgentString() + " AnyMineAndroid/" + BuildConfig.VERSION_NAME);
         CookieManager.getInstance().setAcceptCookie(true);
-        web.addJavascriptInterface(new Bridge(), "aniMineAndroid");
+        web.addJavascriptInterface(new Bridge(), "anyMineAndroid");
         web.setWebViewClient(new Client());
         web.setWebChromeClient(new Chrome());
         web.loadDataWithBaseURL(null, page("Avvio di AnyMine…"), "text/html", "UTF-8", null);
@@ -94,7 +94,7 @@ public class MainActivity extends Activity {
                 else web.loadDataWithBaseURL(null, page(node.failure() != null ? node.failure()
                     : "AnyMine non si è avviato in tempo. Chiudi e riapri l'app." + node.logTail()), "text/html", "UTF-8", null);
             });
-        }, "animine-wait").start();
+        }, "anymine-wait").start();
     }
 
     private boolean isTv() {
@@ -145,7 +145,7 @@ public class MainActivity extends Activity {
             fullscreenCallback.onCustomViewHidden();
             return;
         }
-        web.evaluateJavascript("window.aniMineBack ? window.aniMineBack() : false", result -> {
+        web.evaluateJavascript("window.anyMineBack ? window.anyMineBack() : false", result -> {
             if (!"true".equals(result)) moveTaskToBack(true);
         });
     }

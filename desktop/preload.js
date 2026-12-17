@@ -5,15 +5,20 @@ const { contextBridge, ipcRenderer } = require('electron');
 if (process.isMainFrame && process.argv.includes('--anymine-catalog')) {
   contextBridge.exposeInMainWorld('anyViewer', {
     details: item => ipcRenderer.invoke('viewer:details', item),
+    latest: item => ipcRenderer.invoke('viewer:latest', item),
+    download: selection => ipcRenderer.invoke('viewer:download', selection),
     play: selection => ipcRenderer.invoke('viewer:play', selection),
-    stop: () => ipcRenderer.invoke('viewer:stop'),
+    control: command => ipcRenderer.invoke('viewer:control', command),
+    fullscreen: enabled => ipcRenderer.invoke('viewer:fullscreen', enabled),
+    onFullscreen: callback => { ipcRenderer.on('viewer:fullscreen', (_event, enabled) => callback(enabled)); },
+    stop: options => ipcRenderer.invoke('viewer:stop', options),
     resize: bounds => ipcRenderer.send('viewer:resize', bounds),
     listen: callback => { ipcRenderer.on('viewer:state', (_event, data) => callback(data)); },
   });
 }
 
-if (process.isMainFrame && process.argv.includes('--animine-updates')) {
-  contextBridge.exposeInMainWorld('aniMineUpdates', {
+if (process.isMainFrame && process.argv.includes('--anymine-updates')) {
+  contextBridge.exposeInMainWorld('anyMineUpdates', {
     status: () => ipcRenderer.invoke('updates:status'),
     check: () => ipcRenderer.invoke('updates:check'),
     download: () => ipcRenderer.invoke('updates:download'),
@@ -27,7 +32,7 @@ if (process.isMainFrame && process.argv.includes('--animine-updates')) {
 }
 
 if (process.isMainFrame) {
-  contextBridge.exposeInMainWorld('aniMineDesktop', {
+  contextBridge.exposeInMainWorld('anyMineDesktop', {
     chooseDownloadFolder: () => ipcRenderer.invoke('downloads:choose-folder'),
   });
 }

@@ -3,12 +3,28 @@
 AnyMine riunisce anime, film e serie TV su macOS e Windows. La Home combina le uscite e la classifica del giorno. Ogni sezione ha la propria riga **Continua a guardare**. La ricerca riunisce le fonti e conserva i risultati disponibili anche se una fonte è temporaneamente offline.
 
 - **Anime** usa AnimeUnity e AnimeSaturn. Puoi scaricare episodi e guardarli offline.
-- **Film** usa AltaDefinizione. **Serie TV** combina Eurostreaming e AltaDefinizione. In **Fonti** puoi scegliere quale lettore provare per primo e modificare gli indirizzi. L’app controlla le fonti all’avvio e ogni quattro ore.
-- **Apri file** associa un video del dispositivo al film o alla puntata selezionata. Il progresso resta salvato. Al riavvio devi selezionare di nuovo il file. I lettori esterni non offrono il download diretto nell’app.
+- **Film** usa AltaDefinizione. **Serie TV** combina Eurostreaming e AltaDefinizione. In **Fonti** puoi scegliere la fonte preferita e modificare gli indirizzi. L’app controlla le fonti all’avvio e ogni quattro ore.
+- **Apri file** associa un video del dispositivo al film o alla puntata selezionata. Il progresso resta salvato. Al riavvio devi selezionare di nuovo il file.
 
-## Passaggio da AniMine
+### Schede e riproduzione
 
-Chiudi AniMine e installa una volta [AnyMine per il tuo sistema](https://github.com/dnsmzztt/anymine/releases/latest) dal nuovo ZIP. Le vecchie versioni riconoscono solo i pacchetti con il nome precedente. AnyMine riutilizza il profilo desktop di AniMine, inclusi i preferiti, i progressi e i download. Il profilo di prova AnyMine Preview resta separato. Gli aggiornamenti successivi sono disponibili nell’app.
+In **Serie TV**, scegli **Eurostreaming** nel menu **Tutte le fonti** per limitare la ricerca delle serie, la scheda e la riproduzione a quel catalogo. Con **Tutte le fonti** l’app prova la fonte preferita e può passare all’altra in caso di errore. **Cambia fonte** mantiene la scelta anche per le puntate successive.
+
+La ricerca e le righe della Home aprono una pagina completa per ogni film e serie. **Indietro** ripristina i risultati. Per una serie puoi scegliere stagione e puntata o riprendere da dove eri rimasto.
+
+Anime, Film e Serie TV usano lo stesso player, anche con **Apri file**. Puoi regolare il volume e la velocità, spostarti nella barra di avanzamento e passare a schermo intero. Usa **Spazio** per la pausa, **←** e **→** per saltare 10 secondi, **M** per l’audio e **F** per lo schermo intero. Il video può richiedere il contesto della fonte. In questo caso il processo desktop lo gestisce in una sessione isolata e nell’area di visione mostra solo il video, con i comandi di AnyMine. Se nessuna fonte fornisce un video compatibile, l’app segnala che il video non è disponibile.
+
+### Libreria condivisa
+
+In **Continua a guardare**, la **×** nasconde un titolo dalla Home e dalla sua sezione. La cronologia conserva il punto di ripresa e la scheda torna nella riga quando riprendi la visione. La **✓** segna il film o la puntata come visti. Puoi annullare entrambe le operazioni dall’avviso.
+
+Per eliminare anche il punto di ripresa, usa la **×** nella **Cronologia** del giorno o il menu **⋯** sulla scheda del titolo per azzerare l'intera serie. Dal menu della singola puntata puoi segnarla come vista, da vedere o segnare tutte le precedenti fino a quella. Per le stagioni con più di 24 puntate puoi usare **Vai all’episodio**.
+
+La cronologia, le statistiche degli ultimi sette giorni e il backup dei preferiti e dei progressi includono le tre sezioni. Restano leggibili anche i backup precedenti. Per le serie TV preferite AnyMine controlla ogni 30 minuti se il catalogo ha pubblicato nuove puntate. Il primo controllo serve come riferimento e non invia notifiche per gli episodi già disponibili.
+
+## Passaggio ad AnyMine 0.7.1
+
+Se usi AnyMine 0.7.0 su Mac o una versione desktop anteriore alla 0.7.0, chiudi l’app e installa una volta [lo ZIP di AnyMine per il tuo sistema](https://github.com/dnsmzztt/anymine/releases/latest). Su Mac è cambiato l’identificativo del pacchetto. Da Windows 0.7.0 puoi usare il pulsante Aggiornamenti. Al primo avvio AnyMine importa nel nuovo profilo la libreria e le preferenze esistenti e sposta i download interni. I volumi esterni vengono riconosciuti quando li ricolleghi. Il profilo di prova AnyMine Preview resta separato.
 
 ## Desktop macOS
 
@@ -24,7 +40,9 @@ npm run build:mac
 open dist/AnyMine.app
 ```
 
-La build locale usa l'architettura del Mac in uso e finisce in `dist/AnyMine.app`. Per l'altra architettura usa `npm run build:mac-arm64` (Apple Silicon) o `npm run build:mac-x64` (Intel): il comando scarica e verifica il runtime Electron giusto e crea `dist/mac-arm64/AnyMine.app` o `dist/mac-x64/AnyMine.app`. Il profilo si trova in `~/Library/Application Support/AnyMine`. Le installazioni precedenti mantengono `~/Library/Application Support/AniMine`.
+La build locale crea `dist/AnyMine.app` per l’architettura del Mac, anche se Node.js gira con Rosetta. Il profilo si trova in `~/Library/Application Support/AnyMine`.
+
+Per preparare la versione Intel su Apple Silicon esegui `npm run build:mac-x64`. Otterrai `dist/AnyMine-<versione>-macOS-x64.zip`. Su un Mac Intel, `npm run build:mac-arm64` produce `dist/AnyMine-<versione>-macOS-arm64.zip`. La build controlla versione e architettura di Electron e scarica il runtime richiesto solo se quello locale non corrisponde. Verifica anche la firma e l’architettura dell’app estratta dallo ZIP in una cartella temporanea. In `dist` resta una sola app avviabile.
 
 ## Desktop Windows
 
@@ -65,7 +83,7 @@ Trovi l’eseguibile in `dist/AnyMine/AnyMine.exe`. Per distribuirlo, comprimi l
 
 ### Pubblicare aggiornamenti
 
-Usa una versione numerica `X.Y.Z` nei file npm, nelle build e nel tag `vX.Y.Z`. Per preparare gli ZIP da un Mac Apple Silicon, dopo aver eseguito le tre build desktop usa nomi nuovi per ogni versione.
+Usa una versione numerica `X.Y.Z` nei file npm, nelle build e nel tag `vX.Y.Z`. Su Apple Silicon usa questi comandi per preparare i tre archivi. La build Intel crea e verifica direttamente il suo ZIP.
 
 ```sh
 npm run build:mac-arm64
@@ -74,7 +92,6 @@ npm run build:windows
 version=$(node -p "require('./package.json').version")
 cd dist
 ditto -c -k --norsrc --keepParent AnyMine.app "AnyMine-${version}-macOS-arm64.zip"
-ditto -c -k --norsrc --keepParent mac-x64/AnyMine.app "AnyMine-${version}-macOS-x64.zip"
 zip -q -X -r "AnyMine-${version}-Windows-x64.zip" AnyMine -x '*/.DS_Store' '*/._*'
 ```
 
@@ -82,11 +99,11 @@ Allega i tre archivi alla stessa release di `dnsmzztt/anymine` e pubblicala come
 
 ## Android e Google TV
 
-Per telefoni, tablet e Google TV o Android TV con Android 7 o successivo resta disponibile [AniMine 0.6.1](https://github.com/dnsmzztt/anymine/releases/tag/v0.6.1). La versione Android include la sezione Anime e usa Node per Android ([nodejs-mobile](https://github.com/nodejs-mobile/nodejs-mobile)). Il server risponde solo all'app: ascolta su `127.0.0.1` e chiede una chiave nuova a ogni avvio.
+Il codice Android usa il nuovo identificativo `it.anymine.app`. Il prossimo APK si installerà come app separata anche con la stessa firma. Tieni installata la [versione 0.6.1](https://github.com/dnsmzztt/anymine/releases/tag/v0.6.1) se vuoi conservare i suoi dati e i video offline. Android impedisce alla nuova app di leggere il profilo privato della precedente.
 
-Per installarlo su una TV, abilita le origini sconosciute per l'app che usi per aprire il file, ad esempio un file manager, oppure installalo dal computer con `adb install -r AniMine-0.6.1-Android.apk`. Sulla TV si usa con il telecomando: frecce, OK, Indietro e i tasti play/pausa e avanti/indietro nel player.
+AnyMine per Android 7 o successivo include la sezione Anime e usa [Node per Android](https://github.com/nodejs-mobile/nodejs-mobile). Il server locale ascolta su `127.0.0.1` e richiede una chiave generata a ogni avvio. Per installare la nuova build su Google TV o Android TV puoi usare `adb install -r app-release.apk`. Il telecomando gestisce la navigazione e la riproduzione.
 
-I download continuano anche con lo schermo spento, con una notifica di avanzamento. Con **Cambia cartella** scegli la memoria del dispositivo o una chiavetta o un disco USB collegato. Android dà all'app una cartella propria su ogni disco: i download stanno in `Android/data/it.animine.app/files/AniMine-downloads` e vengono cancellati se disinstalli l'app.
+I download continuano anche con lo schermo spento, con una notifica di avanzamento. Con **Cambia cartella** scegli la memoria del dispositivo o una chiavetta o un disco USB collegato. Android dà all'app una cartella propria su ogni disco: i download stanno in `Android/data/it.anymine.app/files/AnyMine-downloads` e vengono cancellati se disinstalli l'app.
 
 Per creare l'APK servono il JDK 17, l'SDK Android con la piattaforma 35, l'NDK 27.0.12077973 e CMake. Scrivi i percorsi in `android/local.properties`:
 
@@ -101,19 +118,21 @@ Poi esegui
 npm run build:android
 ```
 
-Il primo comando scarica Node per Android (circa 57 MB) e ne verifica l'impronta. L'APK firmato si trova in `android/app/build/outputs/apk/release/app-release.apk` e prende la versione da `package.json`. La chiave di firma non sta nel repository: la build la legge da `~/.animine/android/signing.properties` (con `storeFile`, `storePassword`, `keyAlias`, `keyPassword`) o dal file indicato in `ANIMINE_ANDROID_SIGNING`. Usa sempre la stessa chiave: Android installa un aggiornamento solo se è firmato come la versione già presente. Senza la chiave originale la build di rilascio si interrompe.
+Il primo comando scarica Node per Android (circa 57 MB) e ne verifica l'impronta. L'APK firmato si trova in `android/app/build/outputs/apk/release/app-release.apk` e prende la versione da `package.json`. La chiave di firma non sta nel repository: la build la legge da `~/.anymine/android/signing.properties` (con `storeFile`, `storePassword`, `keyAlias`, `keyPassword`) o dal file indicato in `ANYMINE_ANDROID_SIGNING`. Usa sempre la stessa chiave: Android installa un aggiornamento solo se è firmato come la versione già presente. Senza la chiave originale la build di rilascio si interrompe.
 
 ## Versione web
 
-Con Node installato, esegui `node server.js` e apri [AnyMine in locale](http://localhost:8787). La versione web include la sezione Anime. Il server web usa la cartella `data` del progetto. L’app desktop usa la cartella `library` nel profilo applicativo di AnyMine. Puoi scegliere una cartella dati con la variabile d’ambiente `ANIMINE_DATA_DIR`.
+Con Node installato, esegui `node server.js` e apri [AnyMine in locale](http://localhost:8787). La versione web include la sezione Anime. Il server web usa la cartella `data` del progetto. L’app desktop usa la cartella `library` nel profilo applicativo di AnyMine. Puoi scegliere una cartella dati con la variabile d’ambiente `ANYMINE_DATA_DIR`.
 
 ## Download e visione offline
 
 Nella sezione Anime puoi scaricare gli episodi dal menu **⋯** di ogni episodio. **Scarica** prende quell'episodio, **Scarica 3 episodi da qui** anche i due successivi. Un'icona sulla riga indica gli episodi scaricati, in coda o con un errore. Gli episodi scaricati si riproducono dal disco anche senza rete, con gli stessi marcatori di sigle e recap.
 
+Per **Film** e **Serie TV**, **Scarica** compare nel player quando la fonte offre un flusso pubblico MP4 o HLS compatibile. Le riproduzioni legate a una sessione della fonte non offrono questa opzione. La coda riparte al termine dello streaming. La scheda preferisce la copia locale e da **Download** puoi avviare un titolo anche senza rete. L’avanzamento automatico si ferma se manca la puntata successiva.
+
 La sezione **Download** mostra lo spazio usato, il limite (10 GB all'inizio) e la cartella. Il pulsante **Libera spazio** elimina in un colpo gli episodi già visti, i download non riusciti o incompleti, oppure tutto; ogni voce dice quanto spazio libera. Con **Cambia cartella** puoi scegliere anche una chiavetta USB o un disco esterno, spostando i download esistenti o lasciandoli dove sono. Se il disco viene scollegato gli episodi restano in elenco come non disponibili e tornano riproducibili quando lo ricolleghi. Mentre guardi un episodio in streaming la coda si ferma, poi riprende da sola. Un download interrotto, anche chiudendo l'app, riparte dal punto raggiunto.
 
-I download stanno nella cartella `downloads` del profilo di AnyMine, fuori dall'app, e sopravvivono agli aggiornamenti. Nella versione web i download sono spenti: si attivano avviando il server con `ANIMINE_DOWNLOADS_DIR` impostata su una cartella del computer che esegue il server. In quel caso la cartella non si può cambiare dalla pagina.
+I download stanno nella cartella `downloads` del profilo di AnyMine, fuori dall'app, e sopravvivono agli aggiornamenti. Nella versione web i download sono spenti: si attivano avviando il server con `ANYMINE_DOWNLOADS_DIR` impostata su una cartella del computer che esegue il server. In quel caso la cartella non si può cambiare dalla pagina.
 
 ## Comandi della sezione Anime
 
@@ -125,7 +144,7 @@ AnyMine distingue sempre due tipi di progresso. Il progresso dell’episodio è 
 
 Nella pagina di una serie, il pulsante ⋯ accanto a un episodio, o il clic destro, permette di segnarlo come visto o da vedere e di segnare come visti tutti gli episodi fino a quello.
 
-La **Cronologia** raggruppa per giorno le serie che hai guardato, con gli episodi visti e il completamento della serie. Puoi cercare una serie e filtrare quelle in corso o completate. In alto trovi il tempo di visione e gli episodi degli ultimi 7 giorni, oltre alle serie completate. Dal menu ⋯ puoi esportare un backup di preferiti e progressi degli anime, importarlo su un altro computer o cancellare la cronologia. L’importazione unisce i dati e mantiene, per ogni episodio, il progresso più recente.
+La **Cronologia** raggruppa per giorno le serie che hai guardato, con gli episodi visti e il completamento della serie. Puoi cercare una serie e filtrare quelle in corso o completate. In alto trovi il tempo di visione e gli episodi degli ultimi 7 giorni, oltre alle serie completate. Dal menu ⋯ puoi esportare un backup di preferiti e progressi, importarlo su un altro computer o cancellare la cronologia. L’importazione unisce i dati e mantiene, per ogni episodio, il progresso più recente.
 
 Quando una serie nei preferiti ha un episodio nuovo, su **Preferiti** compare un pallino rosso e la scheda mostra il numero dell’episodio. L’app desktop invia anche una notifica di sistema. AnyMine controlla le ultime uscite della fonte attiva ogni 30 minuti.
 
@@ -141,7 +160,9 @@ Durante la riproduzione, **Salta recap** e **Salta intro** restano visibili nel 
 
 Con **Avanzamento automatico** attivo, all’inizio dell’outro parte un conto alla rovescia di 8 secondi. Premi **Prossima puntata** per passare subito alla successiva oppure **Resta** per guardare anche le scene dopo la sigla. La pausa ferma il conto. Se vai oltre la fine dell’outro, il timer scompare e la riproduzione continua fino alla fine della puntata. Se la sigla non è identificata, il conto parte negli ultimi 8 secondi del video. Sull’ultima puntata **Salta outro** porta alla fine della sigla.
 
-AnyMine usa prima i tempi dell’episodio forniti dalla fonte. Per cercare quelli mancanti su [AniSkip](https://api.aniskip.com/docs) invia l’ID MyAnimeList della serie, il numero dell’episodio e la durata del video. Puoi disattivare la ricerca in **Sigle e recap**. Se manca il tempo dell’intro puoi avanzare manualmente di 90 secondi con **Salta intro · +1:30**.
+Per le serie TV puoi impostare manualmente i tempi o usare il salto dell’intro di 90 secondi. Il conto alla rovescia usa l’outro quando è noto. La ricerca tramite AniSkip e la scelta fra doppiaggio e sottotitoli dipendono dai dati disponibili nella sezione Anime.
+
+Per gli Anime, AnyMine usa prima i tempi dell’episodio forniti dalla fonte. Per cercare quelli mancanti su [AniSkip](https://api.aniskip.com/docs) invia l’ID MyAnimeList della serie, il numero dell’episodio e la durata del video. Puoi disattivare la ricerca in **Sigle e recap**. Se manca il tempo dell’intro puoi avanzare manualmente di 90 secondi con **Salta intro · +1:30**.
 
 Per una serie senza tempi precisi puoi indicare l’inizio e la fine dell’intro o del recap e dell’outro in **Sigle e recap**. Inserisci il minuto e il secondo della puntata oppure usa **Qui** nel punto desiderato. Ad esempio, se la sigla va da `21:00` a `22:30` e poi la storia continua, inserisci entrambi i tempi. Se la sigla arriva fino alla fine del video basta **Inizio outro**. AnyMine salva questi tempi sul dispositivo e li usa solo per completare quelli mancanti in puntate della stessa edizione con durata simile.
 

@@ -58,8 +58,8 @@
     if (items.length) {
       const label = document.createElement('div');
       label.className = 'am-search-label';
-      label.textContent = 'Film e serie TV';
-      root.append(label, ...items.slice(0, 5).map(item => catalog.card(item, true)));
+      label.textContent = session.source ? sources[session.source] : 'Film e serie TV';
+      root.append(label, ...items.slice(0, 5).map(item => catalog.card(item, true, false, session.source)));
     }
     if (bar.childElementCount) root.append(bar);
     // L'altra ricerca può essere già terminata mentre una fonte era ancora in attesa.
@@ -83,7 +83,7 @@
     if (compact) suggest(session, items, bar);
     else {
       session.count = items.length;
-      if (items.length) root.append(catalog.shelf('Film e serie TV', items));
+      if (items.length) root.append(catalog.shelf(sources[session.source] || 'Film e serie TV', items, false, session.source));
       if (bar.childElementCount) root.append(bar);
       if (items.length) {
         const heading = document.createElement('h2');
@@ -131,9 +131,9 @@
     }
   }
 
-  function sessionFor(q, root, box) {
-    const feeds = Object.keys(sources).map(id => ({ id, page: 1, items: [] }));
-    return { q, root, box, compact: !!box, feeds, count: 0, local: catalog.search(q), controller: new AbortController() };
+  function sessionFor(q, root, box, source) {
+    const feeds = (source ? [source] : Object.keys(sources)).map(id => ({ id, page: 1, items: [] }));
+    return { q, root, box, source, compact: !!box, feeds, count: 0, local: catalog.search(q, source), controller: new AbortController() };
   }
 
   function cancelLive() {
@@ -147,14 +147,14 @@
     root.className = 'am-search-live';
     box.querySelector('.am-search-live')?.remove();
     box.prepend(root);
-    live = sessionFor(q, root, box);
+    live = sessionFor(q, root, box, window.anyDiscover.sourceFilter());
     load(live, live.feeds);
   }
 
-  function results(q) {
+  function results(q, source) {
     cancelLive();
     full?.controller.abort();
-    full = sessionFor(q, $('#am-results'));
+    full = sessionFor(q, $('#am-results'), null, source);
     load(full, full.feeds);
   }
 
@@ -163,7 +163,7 @@
   document.addEventListener('anymine:catalog', () => {
     for (const session of [live, full]) {
       if (!session) continue;
-      session.local = catalog.search(session.q);
+      session.local = catalog.search(session.q, session.source);
       draw(session);
     }
     if (full) renderSearchStatus();

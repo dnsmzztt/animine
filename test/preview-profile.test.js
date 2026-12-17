@@ -9,16 +9,16 @@ const configurePreview = require('../desktop/preview-profile');
 
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'anymine-profile-'));
-  const old = process.env.ANIMINE_DATA_DIR;
-  const oldDownloads = process.env.ANIMINE_DOWNLOADS_DIR;
+  const old = process.env.ANYMINE_DATA_DIR;
+  const oldDownloads = process.env.ANYMINE_DOWNLOADS_DIR;
   t.after(() => {
-    if (oldDownloads === undefined) delete process.env.ANIMINE_DOWNLOADS_DIR;
-    else process.env.ANIMINE_DOWNLOADS_DIR = oldDownloads;
-    if (old === undefined) delete process.env.ANIMINE_DATA_DIR;
-    else process.env.ANIMINE_DATA_DIR = old;
+    if (oldDownloads === undefined) delete process.env.ANYMINE_DOWNLOADS_DIR;
+    else process.env.ANYMINE_DOWNLOADS_DIR = oldDownloads;
+    if (old === undefined) delete process.env.ANYMINE_DATA_DIR;
+    else process.env.ANYMINE_DATA_DIR = old;
     fs.rmSync(root, { recursive: true, force: true });
   });
-  const source = path.join(root, 'AniMine', 'library');
+  const source = path.join(root, 'AnyMine', 'library');
   const profile = path.join(root, 'AnyMine Preview');
   const target = path.join(profile, 'library');
   fs.mkdirSync(source, { recursive: true });
@@ -31,8 +31,8 @@ function fixture(t) {
     });
     assert.equal(paths.userData, custom || profile);
     assert.equal(paths.sessionData, paths.userData);
-    assert.equal(process.env.ANIMINE_DATA_DIR, path.join(paths.userData, 'library'));
-    assert.equal(process.env.ANIMINE_DOWNLOADS_DIR, path.join(paths.userData, 'downloads'));
+    assert.equal(process.env.ANYMINE_DATA_DIR, path.join(paths.userData, 'library'));
+    assert.equal(process.env.ANYMINE_DOWNLOADS_DIR, path.join(paths.userData, 'downloads'));
     return seed;
   }
   return { root, source, profile, target, configure };
@@ -76,17 +76,17 @@ test('i percorsi ereditati della libreria e dei download non vengono riutilizzat
   fs.mkdirSync(inherited);
   fs.writeFileSync(path.join(inherited, 'progress.json'), '{"episodio":42}');
   fs.writeFileSync(path.join(source, 'progress.json'), '{"episodio":1}');
-  process.env.ANIMINE_DATA_DIR = inherited;
-  process.env.ANIMINE_DOWNLOADS_DIR = path.join(root, 'AniMine', 'downloads');
+  process.env.ANYMINE_DATA_DIR = inherited;
+  process.env.ANYMINE_DOWNLOADS_DIR = path.join(root, 'AnyMine', 'downloads');
   configure()();
   assert.equal(fs.readFileSync(path.join(target, 'progress.json'), 'utf8'), '{"episodio":1}');
   assert.equal(fs.readFileSync(path.join(inherited, 'progress.json'), 'utf8'), '{"episodio":42}');
 });
 
-test('con --user-data-dir la prova usa il profilo richiesto senza importare AniMine', t => {
+test('con --user-data-dir la prova usa il profilo richiesto senza importare AnyMine', t => {
   const { root, source, profile, configure } = fixture(t);
   const custom = path.join(root, 'profilo-personalizzato');
-  process.env.ANIMINE_DATA_DIR = source;
+  process.env.ANYMINE_DATA_DIR = source;
   fs.writeFileSync(path.join(source, 'watchlist.json'), '[]');
   configure(custom)();
   assert.equal(fs.existsSync(path.join(custom, 'library', 'watchlist.json')), false);

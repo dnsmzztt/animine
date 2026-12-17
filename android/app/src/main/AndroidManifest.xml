@@ -20,7 +20,7 @@
         android:label="AnyMine"
         android:networkSecurityConfig="@xml/network_security_config"
         android:supportsRtl="false"
-        android:theme="@style/AniMine">
+        android:theme="@style/AnyMine">
 
         <activity
             android:name=".MainActivity"

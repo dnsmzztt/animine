@@ -11,7 +11,7 @@ case "$stage" in "${app%/*}"/.anymine-update-??????) ;; *) exit 1 ;; esac
 [ -d "$app" ] && [ ! -L "$app" ] && [ -d "$next" ] && [ ! -L "$next" ] || exit 1
 [ ! -e "$backup" ] && [ ! -L "$backup" ] || exit 1
 for bundle in "$app" "$next"; do
-  [ "$(/usr/bin/plutil -extract CFBundleIdentifier raw -o - "$bundle/Contents/Info.plist")" = it.animine.desktop ] || exit 1
+  [ "$(/usr/bin/plutil -extract CFBundleIdentifier raw -o - "$bundle/Contents/Info.plist")" = it.anymine.desktop ] || exit 1
 done
 version=$(/usr/bin/plutil -extract CFBundleShortVersionString raw -o - "$next/Contents/Info.plist")
 : > "$stage/armed"
@@ -33,7 +33,7 @@ if ! /bin/mv "$app" "$backup"; then
   alert
   exit 1
 fi
-if ! /bin/mv "$next" "$app" || ! /usr/bin/open -n "$app" --args "--animine-update=${stage##*/}"; then
+if ! /bin/mv "$next" "$app" || ! /usr/bin/open -n "$app" --args "--anymine-update=${stage##*/}"; then
   if [ -e "$app" ] && [ ! -e "$next" ]; then /bin/mv "$app" "$next"; fi
   if [ ! -e "$app" ]; then /bin/mv "$backup" "$app" && /usr/bin/open "$app" || true; fi
   alert

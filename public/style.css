@@ -667,16 +667,16 @@ button.gq-item:hover { background: var(--card-hover); }
 .resume-card .card-fact { font-size: 12px; line-height: 1.5; }
 .resume-card .card-extra { font-size: 11px; }
 .episode-heading { flex-wrap: wrap; align-items: center; }
-#episode-jump { display: flex; align-items: center; gap: 8px; margin-left: auto; font-size: 14px; }
-#episode-number { font: inherit; color: var(--text); width: 6em; background: var(--panel); padding: 8px;
+:is(#episode-jump, #am-episode-jump) { display: flex; align-items: center; gap: 8px; margin-left: auto; font-size: 14px; }
+:is(#episode-number, #am-episode-number) { font: inherit; color: var(--text); width: 6em; background: var(--panel); padding: 8px;
   border-radius: 8px; border: 1px solid #58546a; min-height: 40px; }
-#episode-jump .btn { padding: 8px 16px; min-height: 40px; }
+:is(#episode-jump, #am-episode-jump) .btn { padding: 8px 16px; min-height: 40px; }
 #episode-notice:empty { display: none; }
 #search-heading, .resume-card .title { overflow-wrap: anywhere; }
 @media (max-width: 600px) {
-  #episode-jump { width: 100%; margin: 0; }
-  #episode-number { flex: 1; min-width: 0; font-size: 16px; }
-  #episode-jump .btn, #episode-number { min-height: 44px; }
+  :is(#episode-jump, #am-episode-jump) { width: 100%; margin: 0; }
+  :is(#episode-number, #am-episode-number) { flex: 1; min-width: 0; font-size: 16px; }
+  :is(#episode-jump, #am-episode-jump) .btn, :is(#episode-number, #am-episode-number) { min-height: 44px; }
 }
 #player-retry { margin-top: 14px; }
 .p-top { z-index: 13; pointer-events: none; }
@@ -851,7 +851,10 @@ body.watching #main { width: 100%; max-width: 1780px; margin: 0 auto; padding: c
 #queue-grid .ep-cell { padding-inline: 8px; min-height: 54px; }
 @media (min-width: 951px) {
   #episode-panel { align-self: stretch; display: flex; flex-direction: column; min-height: 0; }
-  #queue-grid { height: 0; min-height: 0; max-height: none; flex: 1; }
+  #queue-grid { height: 0; min-height: 0; max-height: none; flex: 1 1 0px; }
+  @media (min-height: 481px) {
+    #episode-panel { contain: size; }
+  }
 }
 /* Il dock usa la stessa griglia per le azioni episodio e i controlli. */
 .player-dock {

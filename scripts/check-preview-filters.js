@@ -13,7 +13,7 @@ if (process.platform === 'darwin') app.setActivationPolicy('prohibited');
 
 // Il primo film è secondo nella classifica mista, ma deve diventare primo nella sua sezione.
 const titles = Array.from({ length: 10 }, (_, i) => ({
-  rank: i + 1, title: 'Titolo ' + (i + 1), type: i % 2 ? 'film' : 'tv', sections: ['Top 10 titoli di oggi'],
+  rank: i + 1, genre: 'Azione', title: 'Titolo ' + (i + 1), type: i % 2 ? 'film' : 'tv', sections: ['Top 10 titoli di oggi'],
 }));
 
 function fixture(pathname, source) {
@@ -30,6 +30,46 @@ function fixture(pathname, source) {
         status: 'queued', progress: 0, available: true }] };
     default: return {};
   }
+}
+
+// Simula solo la risposta del processo principale. La pagina e le azioni sono quelle dell'app.
+function installViewer() {
+  window.anyViewer = {
+    listen() {},
+    details: async ({ type, title }) => ({
+      id: 1,
+      metadata: {
+        description: 'Una trama di prova con abbastanza caratteri per aprire il testo completo. '.repeat(6),
+        genres: ['Avventura', 'Azione'], year: '2026', rating: 8.5,
+        poster: 'https://preview.invalid/app-mark.png', backdrop: 'https://preview.invalid/app-mark.png',
+      },
+      episodes: (title === 'Serie lunga' ? Array.from({ length: 28 }, (_, i) => [1, i + 1]) : type === 'tv' ? [[1, 1], [1, 2], [2, 1]] : [[1, 1]]).map(([season, episode]) => ({
+        season, episode, title: 'Episodio ' + episode, sources: ['altadefinizione'],
+      })),
+    }),
+  };
+}
+
+function checkDetailLayout() {
+  const view = document.getElementById('view-catalog');
+  const box = view.querySelector('.series-hero').getBoundingClientRect();
+  const buttons = [...view.querySelectorAll('.series-actions button:not([hidden])')];
+  const rects = buttons.map(button => button.getBoundingClientRect());
+  return {
+    visible: !view.classList.contains('hidden') && !document.querySelector('dialog[open]'),
+    title: view.querySelector('h1').textContent,
+    type: document.querySelector('#nav .active')?.dataset.hub,
+    width: box.width > innerWidth * .65 && box.left >= 0 && box.right <= innerWidth,
+    layout: buttons.length === 3 && buttons.every((btn, i) => {
+      const r = rects[i];
+      return btn.scrollWidth <= btn.clientWidth + 1 && r.left >= box.left && r.right <= box.right &&
+        r.height >= 40 && rects.every((other, j) => i === j || r.right <= other.left || r.left >= other.right ||
+          r.bottom <= other.top || r.top >= other.bottom);
+    }),
+    plot: view.querySelector('#am-card-plot').textContent.length <= 301,
+    genres: view.querySelectorAll('.series-genres span').length,
+    episodes: view.querySelectorAll('.ep-cell').length,
+  };
 }
 
 function navigation() {
@@ -90,8 +130,9 @@ app.whenReady().then(async () => {
       return new Response('', { status: 404 });
     }
     // Usa il codice reale del pannello, simulando solo il bridge IPC senza richieste a GitHub.
-    const body = pathname === '/app-updates.js' && !preview
-      ? `window.aniMineUpdates = {
+    const body = pathname === '/anymine/online.js'
+      ? '(' + installViewer + ')();\n' + fs.readFileSync(file, 'utf8') : pathname === '/app-updates.js' && !preview
+      ? `window.anyMineUpdates = {
           status: async () => ({ phase: 'available', current: '0.7.0', version: '0.7.1' }),
           onStatus: () => () => {}
         };\n` + fs.readFileSync(file, 'utf8') : fs.readFileSync(file);
@@ -123,9 +164,37 @@ app.whenReady().then(async () => {
       await waitFor('#update-dialog[open] #update-action:not([hidden])');
       assert.match(await read(() => document.getElementById('update-status').textContent), /0\.7\.1/);
       await click('#update-close');
-      await click('#am-online .ranked [data-rank="2"]');
-      await waitFor('#am-card-dialog[open] #am-card-local:not([hidden])');
-      await click('#am-card-close');
+    }
+    const detailReady = '#view-catalog:not(.hidden) #am-card-play';
+    async function checkDetail(type) {
+      const rank = type === 'film' ? '2' : '1';
+      const offset = await read(() => {
+        const scroller = scrollContainer();
+        const strip = document.querySelector('#am-online .ranked .am-posters');
+        scroller.scrollTop = 90;
+        strip.scrollLeft = 64;
+        return [scroller.scrollTop, strip.scrollLeft];
+      });
+      await click('#am-online .ranked [data-rank="' + rank + '"]');
+      await waitFor(detailReady);
+      assert.deepEqual(await read(checkDetailLayout), { visible: true, title: 'Titolo ' + rank, type,
+        width: true, layout: true, plot: true, genres: 2, episodes: type === 'film' ? 0 : 2 });
+      assert.equal(await read(() => document.activeElement.id), 'am-card-back');
+      await click('#am-plot-more');
+      assert.ok(await read(() => document.getElementById('am-card-plot').textContent.length > 300));
+      if (type === 'tv') {
+        await read(() => {
+          const field = document.querySelector('#am-episode-picker select');
+          field.value = '2';
+          field.dispatchEvent(new Event('change'));
+        });
+        assert.equal(await read(() => document.querySelectorAll('#am-episode-picker .ep-cell').length), 1);
+        assert.match(await read(() => document.getElementById('am-card-play').textContent), /S2 E1/);
+      }
+      await click('#am-card-back');
+      assert.equal(await read(() => document.activeElement.dataset.rank), rank);
+      assert.deepEqual(await read(() => [scrollContainer().scrollTop,
+        document.querySelector('#am-online .ranked .am-posters').scrollLeft]), offset);
     }
     for (const width of widths) {
       win.setContentSize(width, 778);
@@ -139,6 +208,10 @@ app.whenReady().then(async () => {
         requestAnimationFrame(measureWidth);
       })`);
       assert.equal(actualWidth, width);
+      if ([1340, 900, 600, 360].includes(width)) {
+        await checkDetail('film');
+        await checkDetail('tv');
+      }
       const [genre, provider] = await read(measure);
       for (const field of [genre, provider]) {
         assert.deepEqual(field.clipped, [], field.id + ' taglia il testo a ' + width + ' px');
@@ -160,6 +233,35 @@ app.whenReady().then(async () => {
         }
       }
     }
+    // La scheda è la stessa per suggerimenti, risultati completi e preferiti.
+    await click('#search-open');
+    await read(() => {
+      const input = document.getElementById('gq');
+      input.value = 'Titolo 2';
+      input.dispatchEvent(new Event('input'));
+    });
+    await waitFor('#search-dialog[open] .am-search-live .gq-item');
+    await click('.am-search-live .gq-item');
+    await waitFor(detailReady);
+    await click('#am-card-favorite');
+    await click('#am-card-back');
+    await waitFor('#search-dialog[open] .am-search-live .gq-item');
+    assert.equal(await read(() => document.getElementById('gq').value), 'Titolo 2');
+    await read(() => document.getElementById('search-form').requestSubmit());
+    await waitFor('#am-results .am-catalog-card');
+    await click('#am-results .am-catalog-card');
+    await waitFor(detailReady);
+    await read(() => window.anyMineBack());
+    await waitFor('#view-search:not(.hidden) #am-results .am-catalog-card');
+    assert.equal(await read(() => document.activeElement.title), 'Titolo 2');
+    await click('[data-view="watchlist"]');
+    await waitFor('#am-favorites .am-catalog-card');
+    await click('#am-favorites .am-catalog-card');
+    await waitFor(detailReady);
+    await click('#am-card-favorite');
+    await click('#am-card-back');
+    assert.equal(await read(() => document.querySelectorAll('#am-favorites .am-catalog-card').length), 0);
+    await click('#nav [data-hub="all"]');
     for (const type of ['film', 'tv', 'all']) {
       await click('#nav [data-hub="' + type + '"]');
       checkRanks(await read(ranking), type);
@@ -172,6 +274,88 @@ app.whenReady().then(async () => {
       await waitFor('#view-history:not(.hidden) #history-empty:not(.hidden)');
       assert.equal(await read(() => document.getElementById('history-list').childElementCount), 0);
     }
+    await read(() => {
+      const item = window.anyCatalog.entries('tv')[0];
+      window.anyProgress.save(item, { season: 2, episode: 1, position: 72, duration: 1500 });
+    });
+    await click('[data-view="history"]');
+    await waitFor('#history-list [data-am-key]');
+    await click('#history-list [data-am-key]');
+    await waitFor(detailReady);
+    assert.match(await read(() => document.getElementById('am-card-play').textContent), /Riprendi.*S2 E1/);
+    await click('#am-card-back');
+    assert.equal(await read(() => document.activeElement.matches('#history-list [data-am-key]')), true);
+    await click('#nav [data-hub="all"]');
+    await waitFor('#am-personal .am-tile[data-type="tv"]');
+    await click('#am-personal .am-tile[data-type="tv"]');
+    await waitFor(detailReady);
+    assert.match(await read(() => document.getElementById('am-card-play').textContent), /Riprendi.*S2 E1/);
+    await click('#am-card-back');
+
+    // Il comando X deve conservare il punto di ripresa e rispettare la sezione.
+    await read(() => {
+      const item = window.anyCatalog.entries('film')[0];
+      window.anyProgress.save(item, { season: 1, episode: 1, position: 240, duration: 5400 });
+      window.anyMine.refreshResume();
+    });
+    const resumeCount = () => read(() => [...document.querySelectorAll('#am-personal .am-resume .am-tile')]
+      .map(tile => tile.dataset.type).sort());
+    const hide = '#am-personal [data-action="hide"]';
+    for (const type of ['film', 'tv']) {
+      await click('#nav [data-hub="' + type + '"]');
+      await waitFor(hide);
+      assert.deepEqual(await resumeCount(), [type]);
+      const tools = await read(() => {
+        const card = document.querySelector('#am-personal .am-resume');
+        const cover = card.querySelector('.am-thumb').getBoundingClientRect();
+        return [...card.querySelectorAll('.tool-btn')].map(button => {
+          const rect = button.getBoundingClientRect();
+          return { action: button.dataset.action, visible: getComputedStyle(button.parentElement).opacity === '1' &&
+            rect.width >= 28 && rect.height >= 28 && rect.right <= cover.right && rect.left >= cover.left &&
+            rect.top >= cover.top && rect.bottom <= cover.bottom };
+        });
+      });
+      assert.deepEqual(tools, [{ action: 'watched', visible: true }, { action: 'hide', visible: true }]);
+      await click(hide);
+      assert.deepEqual(await resumeCount(), []);
+      await click('#toast .toast-action');
+      assert.deepEqual(await resumeCount(), [type]);
+    }
+    await click('#nav [data-hub="all"]');
+    assert.deepEqual(await resumeCount(), ['film', 'tv']);
+    await click('#am-personal .am-resume:has([data-type="film"]) [data-action="hide"]');
+    assert.deepEqual(await resumeCount(), ['tv']);
+    await win.loadURL(wc.getURL());
+    await waitFor('#am-online .ranked [data-rank="10"]');
+    await waitFor('#am-personal .am-tile[data-type="tv"]');
+    assert.deepEqual(await resumeCount(), ['tv']);
+    assert.equal(await read(() => window.anyProgress.resumeFor(window.anyCatalog.entries('film')[0]).record.position), 240);
+    await click('[data-view="history"]');
+    await waitFor('#history-list [data-am-key]');
+    assert.equal(await read(() => document.querySelectorAll('#history-list [data-am-key]').length), 2);
+    await click('#nav [data-hub="all"]');
+    await click('#am-online .ranked .am-heart');
+    assert.equal(await read(() => document.querySelector('#am-online .ranked .am-heart').getAttribute('aria-pressed')), 'true');
+    await click('#am-online .ranked .am-heart');
+    assert.equal(await read(() => window.anyCatalog.favorites().length), 0);
+    console.log('Continua a guardare, annullamento, cronologia, riavvio e preferiti rapidi verificati.');
+    await read(() => window.anyCatalog.open({ type: 'tv', title: 'Serie lunga', source: 'altadefinizione' }));
+    await waitFor(detailReady);
+    await waitFor('#am-episode-jump:not(.hidden)');
+    await read(() => {
+      document.getElementById('am-episode-number').value = '26';
+      document.getElementById('am-episode-jump').requestSubmit();
+    });
+    assert.equal(await read(() => document.activeElement.dataset.catalogEpisode), '1-26');
+    assert.equal(await read(() => document.querySelectorAll('#am-related .am-catalog-card').length), 5);
+    await click('#am-related .am-catalog-card');
+    await waitFor(detailReady);
+    await click('#am-card-back');
+    await waitFor('#am-episode-jump:not(.hidden)');
+    await click('#am-card-back');
+    await click('#am-lead [data-spot="open"]');
+    await waitFor(detailReady);
+    await click('#am-card-back');
     await click('#nav-downloads');
     await waitFor('#view-downloads:not(.hidden) [data-dl-id="prova"]');
     await click('#nav [data-view="home"]');
@@ -188,6 +372,6 @@ app.whenReady().then(async () => {
     });
     assert.deepEqual(hero, { title: 'Anime 1', actions: ['play', 'open'], next: 'Anime 2', sameFont: true });
     console.log('Menu, barra con download' + (preview ? '' : ' e aggiornamenti') + ' e Top 10 verificati a ' + widths.length + ' larghezze, da 360 a 1340 px.');
-    console.log('Classifiche Film e Serie TV, coda download e vetrina Anime verificate offline.');
+    console.log('Schede Film e Serie TV, stagioni, ricerca, preferiti, coda download e vetrina Anime verificate offline.');
   } finally { win.destroy(); }
 }).then(() => app.quit(), error => { console.error(error); app.exit(1); });

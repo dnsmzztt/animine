@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const os = require('node:os');
 const { execFileSync } = require('node:child_process');
 const { version, productName } = require('../package.json');
 const copyApp = require('./copy-app');
@@ -11,11 +12,59 @@ if (process.platform !== 'darwin') throw new Error('Esegui la build macOS su un 
 const root = path.resolve(__dirname, '..');
 const preview = process.argv.includes('--preview');
 const dist = path.join(root, 'dist', preview ? 'preview' : '');
-const bundleId = preview ? 'it.anymine.preview' : 'it.animine.desktop';
-// Architettura: quella del Mac in uso, oppure --arch=arm64 / --arch=x64 per l'altra
-// (il runtime Electron dell'altra architettura si scarica a parte, come per Windows).
-const arch = (process.argv.find(arg => arg.startsWith('--arch=')) || '').slice(7) || process.arch;
+const bundleId = preview ? 'it.anymine.preview' : 'it.anymine.desktop';
+
+// Un Node x64 sotto Rosetta può avere un'architettura diversa dal Mac e da Electron.
+function hardwareArch() {
+  if (process.arch !== 'x64') return process.arch;
+  const flags = execFileSync('/usr/sbin/sysctl', ['-in', 'hw.optional.arm64', 'sysctl.proc_translated'], { encoding: 'utf8' });
+  return flags.trim().split(/\s+/).includes('1') ? 'arm64' : 'x64';
+}
+
+const nativeArch = hardwareArch();
+const arch = process.argv.find(arg => arg.startsWith('--arch='))?.slice(7) ?? nativeArch;
 if (!['arm64', 'x64'].includes(arch)) throw new Error('Architettura non valida: ' + arch);
+const electronVersion = require('electron/package.json').version;
+
+function verifyArchitecture(app, executable) {
+  const expected = arch === 'x64' ? 'x86_64' : 'arm64';
+  const contents = path.join(app, 'Contents');
+  for (const binary of [
+    path.join(contents, 'MacOS', executable),
+    path.join(contents, 'Frameworks', 'Electron Framework.framework', 'Electron Framework'),
+  ]) {
+    const actual = execFileSync('lipo', ['-archs', binary], { encoding: 'utf8' }).trim();
+    if (actual !== expected) throw new Error(`Architettura di ${binary}: attesa ${expected}, trovata ${actual}`);
+  }
+}
+
+function checkedRuntime(folder) {
+  const runtime = path.join(folder, 'Electron.app');
+  const plist = path.join(runtime, 'Contents', 'Info.plist');
+  const installed = execFileSync('plutil', ['-extract', 'CFBundleShortVersionString', 'raw', '-o', '-', plist],
+    { encoding: 'utf8' }).trim();
+  if (installed !== electronVersion) throw new Error(`Versione Electron attesa ${electronVersion}, trovata ${installed}`);
+  verifyArchitecture(runtime, 'Electron');
+  return runtime;
+}
+
+async function resolveRuntime(temp) {
+  // require('electron') può installare un runtime in base all'architettura di Node.
+  const local = process.env.ELECTRON_OVERRIDE_DIST_PATH || path.join(path.dirname(require.resolve('electron/package.json')), 'dist');
+  if (fs.existsSync(path.join(local, 'Electron.app'))) {
+    try { return checkedRuntime(local); }
+    catch (error) { console.warn('Runtime Electron locale non utilizzabile.', error.message); }
+  }
+  const { downloadArtifact } = require('@electron/get');
+  const zip = await downloadArtifact({
+    artifactName: 'electron', version: electronVersion, platform: 'darwin', arch,
+    checksums: require('electron/checksums.json'),
+  });
+  const folder = path.join(temp, 'runtime');
+  fs.mkdirSync(folder);
+  execFileSync('ditto', ['-x', '-k', zip, folder]);
+  return checkedRuntime(folder);
+}
 
 function configureBundle(bundle, oldName, name, id, extra = {}) {
   const contents = path.join(bundle, 'Contents');
@@ -84,30 +133,35 @@ function prepareMac(runtime, app, stage) {
     }
   }
   sign(app);
+  verifyApp(app);
+}
+
+function verifyApp(app) {
+  verifyArchitecture(app, productName);
   execFileSync('codesign', ['--verify', '--deep', '--strict', app]);
 }
 
-function build(runtime, output) {
-  copyApp.buildInStage(output, (app, stage) => prepareMac(runtime, app, stage));
-  console.log(output);
-}
-
 async function main() {
-  if (arch === process.arch) {
-    build(path.resolve(path.dirname(require('electron')), '../..'), path.join(dist, productName + '.app'));
-    return;
-  }
-  const { downloadArtifact } = require('@electron/get');
-  const zip = await downloadArtifact({
-    artifactName: 'electron', version: require('electron/package.json').version,
-    platform: 'darwin', arch, checksums: require('electron/checksums.json'),
-  });
-  const runtime = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'animine-mac-'));
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'anymine-mac-'));
   try {
-    execFileSync('ditto', ['-x', '-k', zip, runtime]);
-    build(path.join(runtime, 'Electron.app'), path.join(dist, 'mac-' + arch, productName + '.app'));
+    const runtime = await resolveRuntime(temp);
+    const native = arch === nativeArch;
+    const filename = native ? productName + '.app' : `${productName}-${version}-macOS-${arch}.zip`;
+    const output = path.join(dist, filename);
+    copyApp.buildInStage(output, (next, stage) => {
+      if (native) return prepareMac(runtime, next, stage);
+      // Solo lo ZIP arriva in dist. L'altra app resta fuori dalle cartelle di lavoro del Mac.
+      const app = path.join(temp, productName + '.app');
+      prepareMac(runtime, app, temp);
+      execFileSync('ditto', ['-c', '-k', '--norsrc', '--keepParent', app, next]);
+      const check = path.join(temp, 'check');
+      fs.mkdirSync(check);
+      execFileSync('ditto', ['-x', '-k', next, check]);
+      verifyApp(path.join(check, productName + '.app'));
+    });
+    console.log(output);
   } finally {
-    fs.rmSync(runtime, { recursive: true, force: true });
+    fs.rmSync(temp, { recursive: true, force: true });
   }
 }
 

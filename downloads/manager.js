@@ -7,7 +7,7 @@ const hls = require('./hls');
 
 const GB = 1024 ** 3;
 const DEFAULT_LIMIT = 10 * GB;
-const ROOT = 'AniMine-downloads';
+const ROOT = 'AnyMine-downloads';
 const MIN_FREE = 300 * 1024 ** 2;
 const FILE_NAME = /^(index\.m3u8|s\d{5}\.ts|key\d+\.bin|init\.mp4|video\.mp4)$/;
 
@@ -42,7 +42,7 @@ function sleep(ms, signal) {
 }
 
 function createDownloadManager(options) {
-  const { files, http, resolve, decryptBlock, settingsFile, mirrorFile, defaultFolder,
+  const { files, http, resolve, decryptBlock, settingsFile, mirrorFile, defaultFolder, catalogRequest, catalogUrl,
     concurrency = 3, retries = 5, baseDelay = 1000, now = Date.now } = options;
   let settings = { folder: defaultFolder, folders: [defaultFolder], limitBytes: DEFAULT_LIMIT };
   const items = new Map();
@@ -56,20 +56,21 @@ function createDownloadManager(options) {
   let moving = false;
   const removing = new Set();
 
-  const folderRoot = folder => files.join(folder, ROOT);
-  const itemDir = item => files.join(item.folder, ROOT, item.id);
+  const roots = new Map();
+  const folderRoot = folder => roots.get(folder) || files.join(folder, ROOT);
+  const itemDir = item => files.join(folderRoot(item.folder), item.id);
   const usedBytes = () => [...items.values()].reduce((sum, item) => sum + (item.bytes || 0), 0);
   const streaming = () => now() < streamingUntil;
 
   function view(item) {
-    const { folder, ...rest } = item;
+    const { folder, stream, ...rest } = item;
     const progress = item.status === 'done' ? 1
       : item.count ? item.done / item.count : item.total ? item.bytes / item.total : 0;
     return { ...rest, folder, available: available.get(folder) !== false, progress: Math.min(1, progress) };
   }
 
   function stored(item) {
-    const { folder, ...rest } = item;
+    const { folder, stream, ...rest } = item;
     return rest;
   }
 
@@ -101,27 +102,57 @@ function createDownloadManager(options) {
     }
   }
 
+  // Solo l'indice privato dell'app conserva una richiesta del catalogo da
+  // riprendere. Un indice portatile può elencare file già completati, mai
+  // ordinare nuovi trasferimenti, neanche se il dominio è fra quelli noti.
+  function restoreRow(row, folder, local) {
+    if (!row || typeof row.id !== 'string' || !/^[a-z0-9-]+$/.test(row.id) || items.has(row.id)) return;
+    const status = row.status === 'downloading' ? 'queued' : row.status;
+    if (row.source !== 'catalog') {
+      if (row.stream || String(row.animeKey).startsWith('catalog:')) return;
+      items.set(row.id, { ...row, folder, status });
+      return;
+    }
+    const done = status === 'done';
+    if (!catalogRequest || (!done && (!local || !['queued', 'error'].includes(status)))) return;
+    let clean;
+    try { clean = catalogRequest(row, done); } catch { return; }
+    if (row.id !== itemId(clean.animeKey, clean.episode.number)) return;
+    const kind = done ? row.kind : clean.stream.format;
+    if (!['mp4', 'hls'].includes(kind)) return;
+    const item = { ...clean, id: row.id, folder, status, kind, version: null,
+      error: status === 'error' ? 'Download non riuscito' : null };
+    if (done) item.file = kind === 'mp4' ? 'video.mp4' : 'index.m3u8';
+    for (const prop of ['createdAt', 'updatedAt', 'completedAt', 'count', 'done', 'bytes', 'total']) {
+      item[prop] = Number.isSafeInteger(row[prop]) && row[prop] >= 0 ? row[prop] : 0;
+    }
+    items.set(item.id, item);
+  }
+
   async function readFolder(folder) {
     const reachable = await files.exists(folder);
     available.set(folder, reachable);
     if (!reachable) return;
+    if (files.prepareDownloadRoot) {
+      try { roots.set(folder, await files.prepareDownloadRoot(folder, ROOT)); }
+      catch { available.set(folder, false); return; }
+    }
     const started = now();
     const index = await files.readJson(files.join(folderRoot(folder), 'index.json'), null);
     if (!Array.isArray(index?.items)) {
       // Indice assente: restano solo i download le cui cartelle sono ancora sul disco.
       for (const [id, item] of items) {
+        if (item.source === 'catalog' && item.stream) continue;
         if (item.folder === folder && !(active && active.id === id) && !await files.exists(itemDir(item))) items.delete(id);
       }
       return;
     }
     // Un download aggiunto durante la lettura non è ancora nell'indice: resta.
     for (const [id, item] of items) {
+      if (item.source === 'catalog' && item.stream) continue;
       if (item.folder === folder && !(active && active.id === id) && item.createdAt < started) items.delete(id);
     }
-    for (const row of Array.isArray(index?.items) ? index.items : []) {
-      if (!row || typeof row.id !== 'string' || !/^[a-z0-9-]+$/.test(row.id) || items.has(row.id)) continue;
-      items.set(row.id, { ...row, folder, status: row.status === 'downloading' ? 'queued' : row.status });
-    }
+    for (const row of index.items) restoreRow(row, folder, false);
   }
 
   async function load() {
@@ -132,9 +163,7 @@ function createDownloadManager(options) {
     if (!settings.folders.includes(settings.folder)) settings.folders.push(settings.folder);
     const mirror = await files.readJson(mirrorFile, { items: [] });
     for (const row of Array.isArray(mirror.items) ? mirror.items : []) {
-      if (row && typeof row.id === 'string' && /^[a-z0-9-]+$/.test(row.id) && settings.folders.includes(row.folder)) {
-        items.set(row.id, { ...row, status: row.status === 'downloading' ? 'queued' : row.status });
-      }
+      if (row && settings.folders.includes(row.folder)) restoreRow(row, row.folder, true);
     }
     // Solo la cartella predefinita, sul disco interno, si crea da sola: una cartella esterna mancante
     // significa disco scollegato, e crearla scriverebbe al posto del punto di montaggio.
@@ -190,17 +219,39 @@ function createDownloadManager(options) {
       { permanent: status >= 400 && status < 500 && status !== 408 && status !== 429 });
   }
 
-  async function getText(url, signal) {
-    return withRetry(async () => {
-      const r = await http.text(url, { signal });
+  async function playlist(url, signal, catalogOrigin) {
+    const { text, base = url } = await withRetry(async () => {
+      const r = await http.text(url, { signal, catalogOrigin });
       if (r.status !== 200) throw httpError(r.status);
-      return r.text;
+      return r;
     }, signal);
+    if (catalogOrigin) {
+      // Convalida l'intero manifest prima di richiedere varianti, init o segmenti.
+      // Il catalogo non segue playlist protette né richiede chiavi.
+      for (const raw of text.split(/\r?\n/)) {
+        const line = raw.trim();
+        if (!line) continue;
+        if (/^#EXT-X-(?:SESSION-)?KEY:/i.test(line) && line !== '#EXT-X-KEY:METHOD=NONE') {
+          throw new Error('Video protetto non disponibile per il download');
+        }
+        if (!line.startsWith('#')) catalogUrl(line, catalogOrigin, base);
+        else for (const match of line.matchAll(/\bURI=(?:"([^"]*)"|([^,]*))/gi)) {
+          catalogUrl(match[1] ?? match[2], catalogOrigin, base);
+        }
+      }
+    }
+    const parsed = hls.parsePlaylist(text, base);
+    if (catalogOrigin) {
+      if (parsed.keys?.length) throw new Error('Video protetto non disponibile per il download');
+      for (const entry of parsed.variants || parsed.segments) catalogUrl(entry.url, catalogOrigin);
+      if (parsed.map) catalogUrl(parsed.map.url, catalogOrigin);
+    }
+    return parsed;
   }
 
-  async function getBytes(url, signal, check) {
+  async function getBytes(url, signal, check, catalogOrigin) {
     return withRetry(async () => {
-      const r = await http.bytes(url, { signal });
+      const r = await http.bytes(url, { signal, catalogOrigin });
       if (r.status !== 200) throw httpError(r.status);
       if (check && !check(r.body)) throw new Error('Il server video ha inviato dati non validi');
       return r.body;
@@ -208,11 +259,12 @@ function createDownloadManager(options) {
   }
 
   async function downloadHls(item, url, dir, signal) {
-    let parsed = hls.parsePlaylist(await getText(url, signal), url);
+    const origin = item.source === 'catalog' ? catalogUrl(url).origin : undefined;
+    let parsed = await playlist(url, signal, origin);
     if (parsed.variants) {
       if (!parsed.variants.length) throw new Error('Nessuna qualità disponibile');
       url = parsed.variants[0].url;
-      parsed = hls.parsePlaylist(await getText(url, signal), url);
+      parsed = await playlist(url, signal, origin);
       if (parsed.variants) throw new Error('Playlist HLS non valida');
     }
     const keys = [];
@@ -223,7 +275,8 @@ function createDownloadManager(options) {
     }
     if (parsed.map) {
       const name = files.join(dir, 'init.mp4');
-      if (!await files.size(name)) await files.writeBytes(name, await getBytes(parsed.map.url, signal));
+      if (!await files.size(name)) await files.writeBytes(name, await getBytes(parsed.map.url, signal, null, origin));
+      if (origin) await files.validateCatalogMp4(name);
     }
     const { segments } = parsed;
     const missing = [];
@@ -246,7 +299,7 @@ function createDownloadManager(options) {
         await waitWhileStreaming(local.signal);
         const key = segment.key === null ? null : parsed.keys[segment.key];
         const bytes = await getBytes(segment.url, local.signal, body => hls.validSegment(body, {
-          key: key && keys[segment.key], iv: key && hls.ivFor(key, segment), ts: !parsed.map, decryptBlock }));
+          key: key && keys[segment.key], iv: key && hls.ivFor(key, segment), ts: !parsed.map, decryptBlock }), origin);
         await files.writeBytes(files.join(dir, hls.segmentName(index)), bytes);
         item.done++;
         item.bytes += bytes.length;
@@ -270,13 +323,14 @@ function createDownloadManager(options) {
 
   async function downloadMp4(item, url, dir, signal) {
     const part = files.join(dir, 'video.mp4.part');
+    const catalogOrigin = item.source === 'catalog' ? catalogUrl(url).origin : undefined;
     await withRetry(async () => {
       const local = new AbortController();
       const stop = () => local.abort(abortError(signal));
       signal.addEventListener('abort', stop, { once: true });
       try {
         const offset = await files.size(part) || 0;
-        const r = await http.download(url, part, { offset, signal: local.signal, onProgress(written, total) {
+        const r = await http.download(url, part, { offset, catalogOrigin, signal: local.signal, onProgress(written, total) {
           item.bytes = written;
           if (total) item.total = total;
           if (usedBytes() > settings.limitBytes) local.abort(new Error('Limite di spazio dei download raggiunto'));
@@ -293,6 +347,14 @@ function createDownloadManager(options) {
       }
     }, signal);
     if ((await files.size(part) || 0) < 1024 ** 2) throw new Error('Il file scaricato non è un video valido');
+    if (catalogOrigin) {
+      try { await files.validateCatalogMp4(part); }
+      catch (error) {
+        await files.remove(part);
+        item.bytes = item.total = 0;
+        throw error;
+      }
+    }
     await files.rename(part, files.join(dir, 'video.mp4'));
     item.file = 'video.mp4';
   }
@@ -315,6 +377,7 @@ function createDownloadManager(options) {
       if (Array.isArray(stream.markers)) item.markers = stream.markers;
       if (stream.kind === 'mp4') await downloadMp4(item, stream.url, dir, controller.signal);
       else await downloadHls(item, stream.url, dir, controller.signal);
+      delete item.stream;
       item.status = 'done';
       item.completedAt = now();
     } catch (error) {
@@ -322,7 +385,11 @@ function createDownloadManager(options) {
         if (controller.signal.aborted) item.status = 'queued';
         else {
           item.status = 'error';
-          item.error = error.message || 'Download non riuscito';
+          const safeMessage = item.source !== 'catalog' || [
+            'Limite di spazio dei download raggiunto', 'Spazio libero insufficiente sul disco',
+            'Video protetto non disponibile per il download',
+          ].includes(error.message);
+          item.error = safeMessage && error.message ? error.message : 'Download non riuscito';
         }
       }
     } finally {
@@ -359,6 +426,10 @@ function createDownloadManager(options) {
   }
 
   function enqueue(request) {
+    if (request.source === 'catalog') {
+      if (!catalogRequest) throw new Error('Titolo non disponibile');
+      request = catalogRequest(request);
+    }
     const id = itemId(request.animeKey, request.episode.number);
     if (removing.has(id)) throw new Error('Eliminazione in corso, riprova tra poco');
     const existing = items.get(id);
@@ -369,6 +440,13 @@ function createDownloadManager(options) {
       series: request.series, episode: request.episode, version: request.version || null,
       kind: null, bytes: 0, total: 0, done: 0, count: 0, createdAt: now(),
     };
+    if (request.source === 'catalog') {
+      // Non accodare byte di un nuovo indirizzo a quelli parziali di un altro file.
+      if (existing && existing.stream?.url !== request.stream.url) {
+        throw new Error('Rimuovi prima il download incompleto per cambiare sorgente');
+      }
+      item.stream = request.stream;
+    }
     Object.assign(item, { status: 'queued', error: null, updatedAt: now() });
     items.set(id, item);
     persistNow();
@@ -422,6 +500,10 @@ function createDownloadManager(options) {
     const previous = settings.folder;
     if (folder === previous) return list();
     if (move && available.get(previous) === false) throw new Error('La cartella attuale non è raggiungibile: ricollega il disco per spostare i download');
+    if (!settings.folders.includes(folder) || available.get(folder) === false) {
+      await readFolder(folder);
+      if (available.get(folder) === false) throw new Error('Non è possibile leggere i download nella cartella scelta');
+    }
     // La nuova cartella entra subito nell'elenco, così un errore a metà non fa sparire nulla.
     if (!settings.folders.includes(folder)) settings.folders.push(folder);
     available.set(folder, true);
@@ -433,7 +515,7 @@ function createDownloadManager(options) {
         await stopActive(item => item?.folder === previous);
         for (const item of [...items.values()].filter(row => row.folder === previous)) {
           const from = itemDir(item);
-          const target = files.join(folder, ROOT, item.id);
+          const target = files.join(folderRoot(folder), item.id);
           if (await files.exists(from)) await files.copyDir(from, target);
           item.folder = folder;
           await persistNow();

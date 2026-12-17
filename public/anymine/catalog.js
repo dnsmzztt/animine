@@ -1,6 +1,6 @@
 'use strict';
 
-/* global $, api, esc, icon, state, renderWatchlist, toast */
+/* global $, api, esc, icon, state, renderWatchlist, renderHistory, favoriteLabel, showView, scrollContainer, liveSearch, toast */
 (() => {
   const { sources, labels, valid, identity, byline, merge, combine } = window.anyCatalogItems;
   const catalog = new Map();
@@ -50,11 +50,27 @@
 
   function favorites() {
     const current = new Map(entries().map(item => [identity(item), item]));
-    return saved.map(item => current.get(identity(item)) || item);
+    return saved.map(item => current.has(identity(item)) ? merge([current.get(identity(item)), item])[0] : item);
   }
 
-  function search(query) {
-    return window.anyCatalogItems.search([...entries(), ...saved], query);
+  function exportData() {
+    return saved.map(item => window.anyProgress.metadata(item));
+  }
+
+  function importData(items) {
+    if (!Array.isArray(items)) throw new TypeError('Preferiti non validi');
+    const incoming = items.filter(valid).map(item => window.anyProgress.metadata(item));
+    const next = merge([...saved, ...incoming]);
+    const added = next.filter(item => !isSaved(item)).length;
+    localStorage.setItem(storageKey, JSON.stringify(next));
+    saved = next;
+    refreshFavorites();
+    return added;
+  }
+
+  function search(query, source) {
+    const favorites = source ? saved.filter(item => item.source === source || item.sources?.includes(source)) : saved;
+    return window.anyCatalogItems.search([...entries(undefined, source), ...favorites], query);
   }
 
   // Solo metadati e locandine. Nessuna pagina dei fornitori viene aperta nel renderer.
@@ -70,6 +86,7 @@
       image.referrerPolicy = 'no-referrer';
       image.alt = '';
       image.loading = 'lazy';
+      image.onload = () => art.classList.add('has-image');
       image.onerror = () => { if (urls.length) image.src = urls.shift(); else image.remove(); };
       image.src = urls.shift();
       art.append(image);
@@ -77,7 +94,7 @@
     return art;
   }
 
-  function card(item, suggestion = false, wide = false) {
+  function card(item, suggestion = false, wide = false, sourceFilter) {
     const button = document.createElement('button');
     button.className = suggestion ? 'gq-item' : 'am-catalog-card';
     button.innerHTML = suggestion
@@ -92,27 +109,55 @@
       art.append(badge);
     }
     button.prepend(art);
-    button.onclick = () => {
-      if ($('#search-dialog').open) $('#search-dialog').close();
-      open(item);
+    button.dataset.amKey = identity(item);
+    button.onclick = () => open(item, undefined, button, sourceFilter);
+    if (suggestion) return button;
+    const wrapper = document.createElement('div');
+    wrapper.className = 'am-poster-item';
+    const favorite = document.createElement('button');
+    favorite.type = 'button';
+    favorite.className = 'am-heart';
+    favorite.dataset.catalogFavorite = identity(item);
+    favorite.setAttribute('aria-label', 'Preferiti · ' + item.title);
+    reflectFavorite(favorite, isSaved(item));
+    favorite.onclick = () => {
+      const index = state.view === 'watchlist' ? [...wrapper.parentElement.children].indexOf(wrapper) : -1;
+      toggle(item);
+      if (index >= 0) {
+        const cards = document.querySelectorAll('#am-favorites .am-catalog-card');
+        (cards[Math.min(index, cards.length - 1)] || $('[data-view="watchlist"]')).focus({ preventScroll: true });
+      }
     };
-    return button;
+    wrapper.append(button, favorite);
+    if (state.view === 'watchlist') {
+      const fresh = window.anyEpisodeNews?.fresh(item);
+      if (fresh) {
+        const badge = document.createElement('span');
+        badge.className = 'new-episode';
+        badge.title = 'Nuovo episodio';
+        badge.innerHTML = icon('sparkles');
+        badge.append('S' + fresh.season + ' E' + fresh.episode);
+        art.querySelector('.am-rating')?.remove();
+        art.append(badge);
+      }
+    }
+    return wrapper;
   }
 
-  function shelf(title, items, limited = false) {
+  function shelf(title, items, limited = false, sourceFilter) {
     const section = document.createElement('section');
     section.className = 'am-shelf am-catalog';
     section.innerHTML = `<div class="am-heading"><h2>${esc(title)}</h2></div><div class="am-posters"></div>`;
     const list = section.lastElementChild;
     const visible = limited ? items.slice(0, 6) : items;
-    list.append(...visible.map(item => card(item)));
+    list.append(...visible.map(item => card(item, false, false, sourceFilter)));
     if (visible.length < items.length) {
       const button = document.createElement('button');
       button.innerHTML = 'Vedi tutti ' + icon('chevron-right');
       button.onclick = () => {
-        list.append(...items.slice(visible.length).map(item => card(item)));
+        list.append(...items.slice(visible.length).map(item => card(item, false, false, sourceFilter)));
         button.remove();
-        list.children[visible.length].focus({ preventScroll: true });
+        list.children[visible.length].querySelector('.am-catalog-card').focus({ preventScroll: true });
         list.children[visible.length].scrollIntoView({ block: 'nearest' });
       };
       section.firstElementChild.append(button);
@@ -120,56 +165,222 @@
     return section;
   }
 
-  const modal = document.createElement('dialog');
-  modal.id = 'am-card-dialog';
-  modal.setAttribute('aria-labelledby', 'am-card-name');
-  modal.onclick = event => {
-    if (event.target !== modal) return;
-    const rect = modal.getBoundingClientRect();
-    if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) modal.close();
-  };
-  document.body.append(modal);
+  let view, backButton, detail;
+  let returning = false;
+
+  function setupPage() {
+    view = document.createElement('section');
+    view.id = 'view-catalog';
+    view.className = 'view hidden';
+    view.setAttribute('aria-labelledby', 'am-card-name');
+    view.innerHTML = `<button class="action-btn back-btn" id="am-card-back">${icon('arrow-left')}Indietro</button>`;
+    $('#view-detail').after(view);
+    backButton = $('#am-card-back');
+    backButton.onclick = back;
+  }
 
   const isSaved = item => saved.some(s => identity(s) === identity(item));
+
+  function reflectFavorite(button, active) {
+    button.setAttribute('aria-pressed', String(active));
+    button.title = active ? 'Rimuovi dai preferiti' : 'Aggiungi ai preferiti';
+    button.innerHTML = icon(active ? 'heart-filled' : 'heart');
+  }
+
+  function refreshFavorites() {
+    const keys = new Set(saved.map(identity));
+    for (const button of document.querySelectorAll('[data-catalog-favorite]')) {
+      reflectFavorite(button, keys.has(button.dataset.catalogFavorite));
+    }
+    document.dispatchEvent(new CustomEvent('anymine:favorites-changed'));
+    if (state.view === 'watchlist') renderWatchlist();
+  }
 
   function toggle(item) {
     const next = isSaved(item) ? saved.filter(s => identity(s) !== identity(item)) : [item, ...saved];
     try { localStorage.setItem(storageKey, JSON.stringify(next)); }
     catch { toast('Salvataggio non riuscito'); return isSaved(item); }
     saved = next;
-    if (state.view === 'watchlist') renderWatchlist();
+    refreshFavorites();
     return isSaved(item);
   }
 
-  function open(item, requested) {
-    modal.innerHTML = `
-      <button class="icon-btn" id="am-card-close" aria-label="Chiudi">${icon('x')}</button>
-      <div class="am-card-body">
-        <div class="am-kicker">${esc(labels[item.type])}${item.year ? ' · ' + esc(item.year) : ''}</div>
-        <h2 id="am-card-name">${esc(item.title)}</h2>
-        <div class="am-card-facts">${esc([item.genre, item.runtime, item.rating ? '★ ' + String(item.rating).replace('.', ',') : null].filter(Boolean).join(' · '))}</div>
-        ${item.description ? '<p>' + esc(item.description) + '</p>' : ''}
-        <div id="am-watch"></div>
-        <div class="am-card-tools">
-          <button class="btn" id="am-card-favorite"></button>
-          <button class="btn" id="am-card-local" hidden>${icon('folder')}Apri file</button>
-        </div>
+  function genresOf(value) {
+    const raw = value.genres || value.genre || '';
+    return (Array.isArray(raw) ? raw : String(raw).split(/[,·|/]/))
+      .map(g => String(g).trim()).filter(Boolean);
+  }
+
+  function relatedTitles(item, genres, filter) {
+    const normalize = value => value.toLocaleLowerCase('it');
+    const wanted = new Set(genres.map(normalize));
+    if (!wanted.size) return [];
+    return entries(item.type, filter)
+      .filter(other => normalize(other.title) !== normalize(item.title))
+      .map(other => ({ other, shared: genresOf(other).filter(g => wanted.has(normalize(g))).length }))
+      .filter(match => match.shared > 0)
+      .sort((a, b) => b.shared - a.shared)
+      .slice(0, 12).map(match => match.other);
+  }
+
+  function information(root, item, metadata) {
+    const meta = metadata || {};
+    const poster = [meta.poster, item.poster, item.backdrop].find(url => /^https:\/\//i.test(url));
+    const banner = [meta.backdrop, meta.banner, item.backdrop, poster].find(url => /^https:\/\//i.test(url));
+    const facts = [meta.year || item.year, labels[item.type].toUpperCase(), meta.runtime || item.runtime,
+      meta.status].filter(Boolean).map(value => esc(String(value)));
+    const rating = meta.rating || item.rating;
+    if (rating) facts.push(`<span class="score-fact">${icon('star-filled')}${esc(String(rating).replace('.', ','))}</span>`);
+    const heading = root.querySelector('.series-heading');
+    const art = root.querySelector('.series-backdrop');
+    if (banner) art.style.backgroundImage = 'url(' + JSON.stringify(banner) + ')';
+    heading.innerHTML = `
+      ${poster ? `<img class="series-cover" referrerpolicy="no-referrer" src="${esc(poster)}" alt="">` : ''}
+      <div class="series-heading-text">
+        <span class="series-source">${esc(byline(item))}</span>
+        <h1 id="am-card-name">${esc(item.title)}</h1>
+        <p class="series-facts">${facts.join(' · ')}</p>
       </div>`;
-    modal.querySelector('.am-card-body').before(cover(item));
+    const image = heading.querySelector('img');
+    if (image) image.onerror = () => image.remove();
+    const plot = String(meta.description || meta.plot || item.description || '').trim();
+    const present = genresOf(meta);
+    const genres = present.length ? present : genresOf(item);
+    const matches = relatedTitles(item, genres, detail.sourceFilter);
+    const related = root.querySelector('#am-related');
+    related.replaceChildren();
+    related.hidden = !matches.length;
+    if (matches.length) related.append(shelf('Titoli simili', matches, true, detail.sourceFilter));
+    const about = root.querySelector('.series-about');
+    const expanded = about.querySelector('[aria-expanded="true"]');
+    about.hidden = !plot && !genres.length;
+    about.innerHTML = `
+      ${plot ? '<h2>Trama</h2><p id="am-card-plot"></p>' : ''}
+      ${plot.length > 300 ? '<button id="am-plot-more" class="action-btn" aria-controls="am-card-plot"></button>' : ''}
+      ${genres.length ? `<div class="series-genres">${genres.slice(0, 6).map(g => `<span>${esc(g)}</span>`).join('')}</div>` : ''}`;
+    const text = about.querySelector('#am-card-plot');
+    const more = about.querySelector('#am-plot-more');
+    if (more) {
+      function expand(open) {
+        more.setAttribute('aria-expanded', open);
+        more.textContent = open ? 'Leggi meno' : 'Leggi tutto';
+        text.textContent = open ? plot : plot.slice(0, 300).trimEnd() + '…';
+      }
+      more.onclick = () => expand(more.getAttribute('aria-expanded') === 'false');
+      expand(!!expanded);
+    } else if (text) text.textContent = plot;
+  }
+
+  function remember(trigger) {
+    const search = $('#search-dialog');
+    const list = trigger.closest('.am-posters');
+    const container = list || trigger.parentElement;
+    const child = trigger.closest('.am-poster-item') || trigger;
+    const previous = state.view === 'catalog' ? detail : null;
+    const from = {
+      view: state.view, trigger, previous, key: trigger.dataset.amKey,
+      index: container ? [...container.children].indexOf(child) : -1,
+      list, left: list?.scrollLeft || 0, top: scrollContainer().scrollTop,
+    };
+    if (search.open) {
+      from.query = $('#gq').value;
+      from.resultsTop = $('#gq-results').scrollTop;
+      search.close();
+    }
+    return from;
+  }
+
+  function dispose() {
+    const root = view.querySelector('#am-card-content');
+    root?.dispatchEvent(new Event('close'));
+    root?.remove();
+  }
+
+  function render(page) {
+    if (!view) setupPage();
+    dispose();
+    detail = page;
+    const { item, requested } = page;
+    const root = document.createElement('div');
+    root.id = 'am-card-content';
+    root.innerHTML = `
+      <div id="am-detail-hero">
+        <div class="series-hero">
+          <div class="series-backdrop" aria-hidden="true"></div>
+          <div class="series-heading"></div>
+          <div class="series-actions">
+            <div id="am-watch"></div>
+            <button class="btn ghost" id="am-card-favorite"></button>
+            <button class="btn ghost" id="am-card-local" hidden>${icon('folder')}Apri file</button>
+          </div>
+        </div>
+        <div class="series-about" hidden></div>
+      </div>
+      <div id="am-episode-picker"></div>
+      <div id="am-related" hidden></div>`;
+    view.append(root);
+    information(root, item);
     const favorite = $('#am-card-favorite');
     function update() {
       const active = isSaved(item);
       favorite.setAttribute('aria-pressed', active);
-      favorite.innerHTML = icon(active ? 'check' : 'heart') + (active ? 'Rimuovi dai preferiti' : 'Aggiungi ai preferiti');
+      favorite.title = active ? 'Rimuovi dai preferiti' : 'Aggiungi ai preferiti';
+      favorite.innerHTML = favoriteLabel(active);
     }
     update();
     favorite.onclick = () => {
       toggle(item);
       update();
     };
-    $('#am-card-close').onclick = () => modal.close();
-    modal.showModal();
-    window.anyOnline.prepare(modal, item, requested);
+    showView('catalog');
+    backButton.focus({ preventScroll: true });
+    window.anyOnline.prepare(root, item, requested, metadata => {
+      if (root.isConnected && metadata) information(root, item, metadata);
+    }, page.sourceFilter);
+  }
+
+  function open(item, requested, trigger = document.activeElement, sourceFilter) {
+    render({ item, requested, sourceFilter, from: remember(trigger) });
+  }
+
+  function back() {
+    if (state.view !== 'catalog' || !detail) return false;
+    const { from } = detail;
+    dispose();
+    detail = null;
+    if (from.previous) render(from.previous);
+    else {
+      returning = true;
+      try { showView(from.view); } finally { returning = false; }
+      if (from.view === 'watchlist') renderWatchlist();
+      if (from.view === 'history') renderHistory();
+    }
+    const parent = $('#view-' + from.view);
+    let target = from.trigger;
+    if (!target.isConnected || target === document.body || !target.getClientRects().length) {
+      target = from.key && [...parent.querySelectorAll('[data-am-key]')].find(card => card.dataset.amKey === from.key);
+      target ||= from.list?.children[Math.min(from.index, from.list.children.length - 1)]?.querySelector('.am-catalog-card');
+      target ||= from.trigger.dataset.spot && parent.querySelector('[data-spot="open"]');
+      target ||= parent.querySelector('.back-btn, [tabindex="-1"], button:not([hidden])') || $('.nav-item.active');
+    }
+    if (from.list) from.list.scrollLeft = from.left;
+    scrollContainer().scrollTop = from.top;
+    if (from.query) {
+      const search = $('#search-dialog');
+      const input = $('#gq');
+      const box = $('#gq-results');
+      const refresh = input.value !== from.query || !box.contains(from.trigger) || box.querySelector('[data-am-pending]');
+      input.value = from.query;
+      search.showModal();
+      if (refresh) {
+        input.focus();
+        liveSearch(from.query.trim());
+      } else {
+        box.scrollTop = from.resultsTop;
+        from.trigger.focus({ preventScroll: true });
+      }
+    } else target?.focus({ preventScroll: true });
+    return true;
   }
 
   let revision = 0, retryTimer;
@@ -212,6 +423,6 @@
     document.dispatchEvent(new CustomEvent('anymine:catalog'));
   }
 
-  window.anyCatalog = { refresh, entries, browse, search, card, shelf, favorites, isSaved, toggle, open,
-    loaded: () => catalog.size > 0 };
+  window.anyCatalog = { refresh, entries, browse, search, card, shelf, favorites, exportData, importData, isSaved, toggle, open,
+    back, currentType: () => detail?.item.type, returning: () => returning, loaded: () => catalog.size > 0 };
 })();

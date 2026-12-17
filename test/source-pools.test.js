@@ -11,11 +11,11 @@ const { Readable } = require('node:stream');
 const { EventEmitter } = require('node:events');
 const { createDomainRegistry, defaults, publicLookup } = require('../source-domains');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'anymine-domains-'));
-const previous = process.env.ANIMINE_DATA_DIR;
-process.env.ANIMINE_DATA_DIR = dir;
+const previous = process.env.ANYMINE_DATA_DIR;
+process.env.ANYMINE_DATA_DIR = dir;
 after(() => {
-  if (previous === undefined) delete process.env.ANIMINE_DATA_DIR;
-  else process.env.ANIMINE_DATA_DIR = previous;
+  if (previous === undefined) delete process.env.ANYMINE_DATA_DIR;
+  else process.env.ANYMINE_DATA_DIR = previous;
   fs.rmSync(dir, { recursive: true, force: true });
 });
 const manifest = 'https://raw.githubusercontent.com/dnsmzztt/anymine/main/source-pools.json';
@@ -305,20 +305,20 @@ test('il catalogo in sola lettura è disponibile solo sul desktop e accetta solo
   const sources = require('../sources');
   const server = require('../server');
   const original = sources.domains;
-  const previous = process.env.ANIMINE_BUILD;
+  const previous = process.env.ANYMINE_BUILD;
   sources.domains = createDomainRegistry(async url => url === defaults.altadefinizione + '/' ? alta : fail);
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(async () => {
     sources.domains = original;
-    if (previous === undefined) delete process.env.ANIMINE_BUILD;
-    else process.env.ANIMINE_BUILD = previous;
+    if (previous === undefined) delete process.env.ANYMINE_BUILD;
+    else process.env.ANYMINE_BUILD = previous;
     await new Promise(resolve => server.close(resolve));
   });
   const base = 'http://127.0.0.1:' + server.address().port + '/api/preview-catalog?source=';
   assert.equal((await fetch(base + 'altadefinizione')).status, 404);
-  process.env.ANIMINE_BUILD = 'android';
+  process.env.ANYMINE_BUILD = 'android';
   assert.equal((await fetch(base + 'altadefinizione')).status, 404);
-  process.env.ANIMINE_BUILD = 'desktop';
+  process.env.ANYMINE_BUILD = 'desktop';
   assert.match(await (await fetch(new URL('/', base))).text(), /<html lang="it" class="anymine">/);
   for (const source of ['', 'unity', 'saturn', '__proto__', 'https://example.com']) {
     assert.equal((await fetch(base + source)).status, 400);

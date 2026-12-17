@@ -70,7 +70,7 @@ try {
   $moved = $true
   Move-AppDirectory $newApp $AppDir
   $installed = $true
-  $child = Start-Process -FilePath $exe -WorkingDirectory $AppDir -PassThru -ArgumentList "--animine-update=$stageName"
+  $child = Start-Process -FilePath $exe -WorkingDirectory $AppDir -PassThru -ArgumentList "--anymine-update=$stageName"
   # Solo l'app che ha caricato la libreria puo confermare l'avvio.
   for ($i = 0; $i -lt 240; $i++) {
     if ([IO.File]::Exists($started) -and [IO.File]::ReadAllText($started).Trim() -ceq $version) { break }

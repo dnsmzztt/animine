@@ -56,7 +56,7 @@ function fakeHttp(routes) {
 }
 
 function tempDir() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'animine-dl-'));
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'anymine-dl-'));
 }
 
 function manager(root, http, extra = {}) {
@@ -378,4 +378,70 @@ test('elimina tutti i download insieme, anche quello in corso', async () => {
   await dl.idle();
   assert.equal((await dl.list()).items.length, 0);
   assert.deepEqual(fs.readdirSync(path.join(root, 'media', ROOT)).filter(name => name !== 'index.json'), []);
+});
+
+test('la cartella dei download esistenti migra al nuovo nome e resta leggibile al riavvio', async t => {
+  const root = tempDir();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const { previousName } = require('../public/profile-migration');
+  const media = path.join(root, 'media');
+  const old = path.join(media, previousName + '-downloads');
+  const dl = manager(root, fakeHttp(hlsRoutes(2)));
+  await dl.load();
+  const { id } = dl.enqueue(request());
+  await dl.idle();
+  assert.equal(ROOT, 'AnyMine-downloads');
+  fs.renameSync(path.join(media, ROOT), old);
+
+  for (let launch = 0; launch < 2; launch++) {
+    const next = manager(root, fakeHttp({}));
+    await next.load();
+    const file = next.filePath(id, 'index.m3u8');
+    assert.equal(file, path.join(media, ROOT, id, 'index.m3u8'));
+    assert.equal(fs.existsSync(old), false);
+    assert.ok(fs.existsSync(file));
+    assert.equal((await next.list()).items.length, 1);
+  }
+});
+
+test('riconosce una chiavetta con il vecchio indice anche se collegata dopo l’avvio', async t => {
+  const root = tempDir();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const { previousName } = require('../public/profile-migration');
+  const usb = path.join(root, 'usb');
+  const old = path.join(usb, previousName + '-downloads');
+  const dl = manager(root, fakeHttp(hlsRoutes(2)));
+  await dl.load();
+  await dl.setFolder(usb);
+  const { id } = dl.enqueue(request());
+  await dl.idle();
+  fs.renameSync(path.join(usb, ROOT), old);
+  const parked = path.join(root, 'parked');
+  fs.renameSync(usb, parked);
+  const next = manager(root, fakeHttp({}));
+  await next.load();
+  assert.equal((await next.list()).folderAvailable, false);
+  assert.equal(fs.existsSync(usb), false);
+  fs.renameSync(parked, usb);
+  const state = await next.list();
+  assert.equal(state.items[0].available, true);
+  assert.ok(fs.existsSync(next.filePath(id, 'index.m3u8')));
+  assert.equal(fs.existsSync(old), false);
+});
+
+test('la migrazione ignora cartelle estranee e non sostituisce un indice già presente', async t => {
+  const root = tempDir();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const { previousName } = require('../public/profile-migration');
+  const old = path.join(root, previousName + '-downloads');
+  const dest = path.join(root, ROOT);
+  fs.mkdirSync(old);
+  fs.writeFileSync(path.join(old, 'file.txt'), 'originale');
+  assert.equal(await nodeFiles.prepareDownloadRoot(root, ROOT), dest);
+  assert.ok(!fs.existsSync(dest));
+  await nodeFiles.writeJson(path.join(old, 'index.json'), { version: 1, items: [] });
+  await nodeFiles.writeJson(path.join(dest, 'index.json'), { version: 1, items: [{ id: 'presente' }] });
+  assert.equal(await nodeFiles.prepareDownloadRoot(root, ROOT), dest);
+  assert.equal(fs.readFileSync(path.join(old, 'file.txt'), 'utf8'), 'originale');
+  assert.equal((await nodeFiles.readJson(path.join(dest, 'index.json'))).items[0].id, 'presente');
 });

@@ -122,3 +122,12 @@ test('rifiuta origine, canonical, tipo e scheda non coerenti prima di usare i li
   assert.deepEqual(parseDetails('eurostreaming', html, euro, post, 'other'), []);
   assert.deepEqual(parseDetails('eurostreaming', null, euro, post, 'tv'), []);
 });
+
+test('Eurostreaming legge la sinossi estesa senza riportare pulsanti, collegamenti o testo promozionale', () => {
+  const { parseTitle } = require('../preview-details');
+  const plot = 'Una ricercatrice parte per una spedizione e trova un messaggio inviato molti anni prima.';
+  const page = '<div class="entry-content"><p>Serie TV del 2024 in streaming. ' +
+    '<span style="display: none"><span>' + plot + ' <a href="/news">Continua a leggere</a>.</span></span></p></div>';
+  assert.deepEqual(parseTitle('eurostreaming', page, euro, post, 'tv').metadata, { description: plot, year: 2024 });
+  assert.equal(parseTitle('eurostreaming', canonical(euro + '/altro/') + page, euro, post, 'tv').metadata.description, undefined);
+});

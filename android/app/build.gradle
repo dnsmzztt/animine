@@ -7,19 +7,19 @@ def pkg = new groovy.json.JsonSlurper().parse(file('../../package.json'))
 def parts = pkg.version.tokenize('.').collect { it.replaceAll(/\D.*/, '') as int }
 def appVersionCode = parts[0] * 10000 + parts[1] * 100 + parts[2]
 
-// Chiave di firma fuori dal repository: ~/.animine/android/signing.properties
-// (o il file indicato da ANIMINE_ANDROID_SIGNING). Serve sempre la stessa chiave per aggiornare l'app.
-def signingFile = file(System.getenv('ANIMINE_ANDROID_SIGNING') ?: "${System.getProperty('user.home')}/.animine/android/signing.properties")
+// Chiave di firma fuori dal repository: ~/.anymine/android/signing.properties
+// (o il file indicato da ANYMINE_ANDROID_SIGNING). Serve sempre la stessa chiave per aggiornare l'app.
+def signingFile = file(System.getenv('ANYMINE_ANDROID_SIGNING') ?: "${System.getProperty('user.home')}/.anymine/android/signing.properties")
 def signing = new Properties()
 if (signingFile.exists()) signingFile.withInputStream { signing.load(it) }
 
 android {
-    namespace 'it.animine.app'
+    namespace 'it.anymine.app'
     compileSdk 35
     ndkVersion '27.0.12077973'
 
     defaultConfig {
-        applicationId 'it.animine.app'
+        applicationId 'it.anymine.app'
         minSdk 24
         targetSdk 35
         versionCode appVersionCode

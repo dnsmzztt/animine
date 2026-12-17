@@ -6,8 +6,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'animine-progress-'));
-process.env.ANIMINE_DATA_DIR = dir;
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'anymine-progress-'));
+process.env.ANYMINE_DATA_DIR = dir;
 const store = require('../store');
 const file = path.join(dir, 'progress.json');
 const watchlist = path.join(dir, 'watchlist.json');

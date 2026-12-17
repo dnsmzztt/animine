@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const { pipeline } = require('node:stream');
 const path = require('node:path');
 const { createDownloadManager } = require('./manager');
-const { nodeHttp, nodeFiles, decryptBlock } = require('./node');
+const { nodeHttp, nodeFiles, decryptBlock, catalogUrl } = require('./node');
 
 const TYPES = {
   '.m3u8': 'application/vnd.apple.mpegurl',
@@ -51,6 +51,59 @@ function clean({ source, animeKey, series, episode, version }) {
   };
 }
 
+// Solo il processo desktop può consegnare un file pubblico già riconosciuto
+// dal lettore. Non accettare questo formato nella coda HTTP degli anime.
+function catalogRequest(request, complete = false) {
+  const { identity, valid, sources } = require('../public/anymine/catalog-items');
+  const { validDetail } = require('../preview-details');
+  const { source, series, episode, animeKey, stream } = request || {};
+  const part = ep => Number.isSafeInteger(ep?.season) && ep.season > 0 && ep.season <= 9999 &&
+    Number.isSafeInteger(ep.episode) && ep.episode > 0 && ep.episode <= 9999;
+  const film = series?.type === 'film';
+  if (source !== 'catalog' || typeof series?.source !== 'string' || typeof series.type !== 'string' ||
+      !valid(series) || !text(series.title, 300) || (film && series.source !== 'altadefinizione') ||
+      (series.year != null && typeof series.year !== 'string' && !Number.isSafeInteger(series.year)) ||
+      animeKey !== 'catalog:' + identity(series) || !part(episode) ||
+      episode.number !== episode.season + '.' + episode.episode ||
+      (film && (episode.number !== '1.1' || episode.next)) ||
+      (episode.next && (!part(episode.next) || episode.next.season < episode.season ||
+        (episode.next.season === episode.season && episode.next.episode <= episode.episode)))) {
+    throw new Error('Titolo o episodio non valido');
+  }
+  const item = { type: series.type, title: series.title, source: series.source };
+  if (series.year != null) item.year = series.year;
+  for (const field of ['poster', 'backdrop']) {
+    if (text(series[field], 2048) && /^https:\/\//i.test(series[field]) && series[field] !== stream?.url) {
+      item[field] = series[field];
+    }
+  }
+  for (const field of ['description', 'genre', 'rating', 'runtime']) {
+    if (text(series[field], 4000) || Number.isFinite(series[field])) item[field] = series[field];
+  }
+  item.sources = [item.source];
+  item.detailPaths = {};
+  for (const provider of Object.keys(sources)) {
+    if (film && provider !== 'altadefinizione') continue;
+    if (provider !== item.source && Array.isArray(series.sources) && series.sources.includes(provider)) item.sources.push(provider);
+    const path = series.detailPaths?.[provider] || (provider === item.source && series.detailPath);
+    if (validDetail(provider, path, item.type)) {
+      item.detailPaths[provider] = path;
+      if (provider === item.source) item.detailPath = path;
+    }
+  }
+  const row = { number: episode.number, season: episode.season, episode: episode.episode };
+  if (text(episode.title, 300)) row.title = episode.title;
+  if (episode.next) row.next = { season: episode.next.season, episode: episode.next.episode };
+  const clean = { source, animeKey, series: item, episode: row };
+  if (!complete) {
+    const url = catalogUrl(stream?.url);
+    if (!(stream.format === 'mp4' && /\.mp4$/i.test(url.pathname)) &&
+        !(stream.format === 'hls' && /\.m3u8$/i.test(url.pathname))) throw new Error('Formato video non valido');
+    clean.stream = { url: url.href, format: stream.format };
+  }
+  return clean;
+}
+
 function createDownloadService({ sources, dataDir, folder, build }) {
   const enabled = Boolean(folder);
   // Le app (desktop e Android) hanno un selettore nativo; la pagina web non sceglie mai la cartella.
@@ -59,6 +112,11 @@ function createDownloadService({ sources, dataDir, folder, build }) {
   if (!enabled) return { capabilities, handle: () => false };
 
   async function resolve(item) {
+    if (item.source === 'catalog') {
+      if (build !== 'desktop') throw new Error('Titolo non disponibile');
+      const { stream } = catalogRequest(item);
+      return { kind: stream.format, url: stream.url };
+    }
     if (item.source === 'unity') {
       const videoId = item.version?.id || item.episode.id;
       const data = await sources.unityStreamFor(item.series.id, item.series.slug, videoId);
@@ -73,6 +131,7 @@ function createDownloadService({ sources, dataDir, folder, build }) {
 
   const manager = createDownloadManager({
     files: nodeFiles, http: nodeHttp, decryptBlock, resolve,
+    catalogRequest: build === 'desktop' ? catalogRequest : null, catalogUrl,
     settingsFile: path.join(dataDir, 'downloads.json'),
     mirrorFile: path.join(dataDir, 'downloads-index.json'),
     defaultFolder: path.resolve(folder),
@@ -173,7 +232,13 @@ function createDownloadService({ sources, dataDir, folder, build }) {
     return true;
   }
 
-  return { capabilities, handle, manager };
+  async function enqueueCatalog(request) {
+    if (request?.source !== 'catalog') throw new Error('Titolo non valido');
+    await ready;
+    return manager.enqueue(request);
+  }
+
+  return { capabilities, handle, manager, ...(build === 'desktop' && { enqueueCatalog }) };
 }
 
 module.exports = { createDownloadService, validRequest };

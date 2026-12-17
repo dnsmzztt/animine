@@ -20,7 +20,7 @@ function open(storage = new Map()) {
 }
 
 test('mantiene una posizione per episodio, indipendente dalla fonte e dal film omonimo', () => {
-  const storage = new Map([['animaflow:source', 'saturn']]);
+  const storage = new Map([['anymine:source', 'saturn']]);
   const progress = open(storage);
   const alternate = { ...series, source: 'altadefinizione', detailPath: '/serie/13-ritorno-streaming.html' };
   progress.save(movie, { position: 10, duration: 150 });
@@ -37,7 +37,7 @@ test('mantiene una posizione per episodio, indipendente dalla fonte e dal film o
   assert.equal(after.get(movie, 1, 1).position, 10);
   assert.equal(after.latest({ ...movie, year: 1996 }), null);
   assert.equal(storage.size, 2);
-  assert.equal(storage.get('animaflow:source'), 'saturn');
+  assert.equal(storage.get('anymine:source'), 'saturn');
   assert.doesNotMatch([...storage.values()].join(''), /non archiviare/);
 });
 
@@ -154,4 +154,206 @@ test('la stessa scheda con e senza anno riprende i progressi solo quando il perc
   restored.save({ ...series, year: 1985 }, episode);
   assert.equal(restored.get(withoutYear), null);
   assert.equal(restored.resume('tv').length, 2);
+});
+
+const rows = [{ season: 1, episode: 1 }, { season: 1, episode: 2 },
+  { season: 2, episode: 1 }, { season: 2, episode: 2 }];
+
+test('rimuovere da Continua a guardare nasconde solo il titolo scelto e conserva il punto di ripresa', () => {
+  const storage = new Map();
+  const p = open(storage);
+  p.save(movie, episode);
+  p.save(series, episode);
+  const undo = p.hide(movie);
+  assert.equal(p.hide(movie), null);
+  assert.deepEqual(Array.from(p.resume(), row => row.item.type), ['tv']);
+  assert.equal(p.resume('film').length, 0);
+  assert.equal(p.resumeFor(movie).record.position, episode.position);
+  assert.equal(p.inResume(movie), false);
+  assert.equal(open(storage).history().length, 2);
+  assert.equal(open(storage).resume('film').length, 0);
+  undo();
+  assert.equal(open(storage).inResume(movie), true);
+  p.hide(movie);
+  const reopened = open(storage);
+  reopened.save(movie, { ...episode, position: 17 });
+  assert.equal(open(storage).resume('film')[0].record.position, 17);
+});
+
+test('la rimozione della prossima puntata riguarda la serie intera e resta separata dai remake', () => {
+  const storage = new Map();
+  const p = open(storage);
+  const remake = { ...series, year: 1998 };
+  p.save(series, { ...episode, completed: true, next: rows[1] });
+  p.save(remake, episode);
+  p.hide(series);
+  const after = open(storage);
+  assert.equal(after.inResume(series), false);
+  assert.equal(after.inResume(remake), true);
+  assert.equal(after.resumeFor(series).episode, 2);
+  after.save(series, { ...episode, ...rows[2] });
+  assert.equal(open(storage).resume('tv').length, 2);
+});
+
+test('segna visto e da vedere senza inventare durata, con annullamento anche prima di avviare un film', () => {
+  const storage = new Map();
+  const p = open(storage);
+  const undo = p.mark(movie, [rows[0]], true);
+  assert.equal(p.mark(movie, [rows[0]], true), null);
+  const watched = open(storage).get(movie);
+  assert.equal(watched.completed, true);
+  assert.equal(watched.position, 0);
+  assert.equal(watched.duration, 0);
+  assert.equal(p.resumeFor(movie), null);
+  assert.equal(p.summary(movie).pct, 100);
+  undo();
+  assert.equal(p.get(movie), null);
+  p.save(movie, episode);
+  p.mark(movie, [rows[0]], true);
+  assert.equal(p.get(movie).position, episode.duration);
+  const undoClear = p.mark(movie, [rows[0]], false);
+  assert.equal(p.history().length, 0);
+  undoClear();
+  assert.equal(open(storage).get(movie).completed, true);
+  assert.equal(p.save(movie, { position: 0, duration: 0, completed: 'true' }), null);
+  assert.equal(p.save(movie, { position: 1, duration: 0, completed: true }), null);
+});
+
+test('segna fino a qui attraversando le stagioni, dalla Home avanza anche su episodi mai iniziati', () => {
+  const storage = new Map();
+  const p = open(storage);
+  p.remember(series, rows);
+  assert.equal(storage.size, 0);
+  p.save(series, episode);
+  const old = p.summary(series);
+  assert.equal(old.done, 0);
+  assert.equal(old.states[0], episode.position / episode.duration);
+  const undo = p.mark(series, rows.slice(0, 2), true, rows);
+  assert.equal(p.summary(series).pct, 50);
+  assert.equal(p.latest(series).episode, 2);
+  assert.equal(p.resumeFor(series).season, 2);
+  assert.equal(p.resumeFor(series).upNext, true);
+  const after = open(storage);
+  after.mark(series, [after.resume('tv')[0]], true);
+  assert.equal(after.summary(series).done, 3);
+  assert.equal(after.resumeFor(series).episode, 2);
+  after.mark(series, [rows[3]], true);
+  assert.equal(after.summary(series).pct, 100);
+  assert.equal(after.resumeFor(series), null);
+  undo();
+  assert.equal(p.get(series).position, episode.position);
+  assert.equal(p.get(series, 1, 2), null);
+});
+
+test('una fonte parziale non riduce la serie e un nuovo episodio può riaprire una serie finita', () => {
+  const storage = new Map();
+  const p = open(storage);
+  p.mark(series, rows.slice(0, 2), true, rows.slice(0, 2));
+  assert.equal(p.inResume(series), false);
+  p.remember(series, rows);
+  p.remember(series, [rows[0], rows[1], rows[1]]);
+  assert.equal(p.summary(series, rows.slice(0, 2)).pct, 100);
+  assert.equal(open(storage).summary(series).pct, 50);
+  assert.equal(open(storage).resumeFor(series).season, 2);
+  p.clear(series);
+  assert.equal(open(storage).history().length, 0);
+  p.save(series, episode);
+  assert.equal(open(storage).summary(series).total, 4);
+  const many = Array.from({ length: 300 }, (_, index) => ({ season: 1, episode: index + 1 }));
+  p.mark(series, many.slice(0, -1), true, many);
+  assert.equal(p.summary(series, many).pct, 99);
+});
+
+test('annullare una rimozione parziale, completa o collettiva conserva le visioni iniziate nel frattempo', () => {
+  const storage = new Map();
+  const p = open(storage);
+  p.remember(series, rows);
+  p.save(series, episode);
+  p.save(series, { ...episode, ...rows[1] });
+  p.save(movie, episode);
+  const undoDay = p.clear(series, [rows[0]]);
+  assert.equal(p.get(series), null);
+  assert.equal(p.latest(series).episode, 2);
+  p.save(series, { ...episode, ...rows[1], position: 45 });
+  undoDay();
+  assert.equal(p.get(series).position, episode.position);
+  assert.equal(p.get(series, 1, 2).position, 45);
+  const undoSeries = p.clear(series);
+  assert.equal(p.history().length, 1);
+  undoSeries();
+  p.hide(movie);
+  const undoAll = p.clearAll();
+  assert.equal(open(storage).history().length, 0);
+  assert.equal(p.clearAll(), null);
+  p.save(series, { ...episode, position: 49 });
+  undoAll();
+  assert.equal(p.get(series).position, 49);
+  assert.equal(p.get(series, 1, 2).position, 45);
+  assert.equal(p.inResume(movie), false);
+  p.clearAll();
+  undoAll();
+  assert.equal(open(storage).history().length, 0);
+});
+
+test('annullare un gruppo di visti non sovrascrive una posizione più recente', () => {
+  const p = open();
+  p.save(series, episode);
+  const undo = p.mark(series, rows, true, rows);
+  p.save(series, { ...episode, ...rows[1], position: 29 });
+  undo();
+  assert.equal(p.history().length, 2);
+  assert.equal(p.get(series).position, episode.position);
+  assert.equal(p.get(series, 1, 2).position, 29);
+});
+
+test('backup importato per episodio, comprensivo di rimozioni, indice e verifica dei dati', () => {
+  const p = open();
+  p.remember(series, rows.map(row => ({ ...row, url: 'https://privato.invalid' })));
+  p.save(series, episode);
+  p.save(movie, episode);
+  p.hide(movie);
+  const data = p.exportData();
+  assert.doesNotMatch(JSON.stringify(data), /privato/);
+  const q = open();
+  q.save(series, episode);
+  q.save(series, { ...episode, position: 23 });
+  assert.equal(q.importData(data), 1);
+  assert.equal(q.importData(data), 0);
+  assert.equal(q.history().length, 2);
+  assert.equal(q.inResume(movie), false);
+  assert.equal(q.summary(series).total, rows.length);
+  assert.equal(q.get(series).position, 23);
+  data[0].records[0].position = 38;
+  data[0].records[0].updatedAt = 123456;
+  assert.equal(q.importData(data), 1);
+  assert.equal(q.get(series).position, 38);
+  assert.equal(p.get(series).position, episode.position);
+  q.save(movie, episode);
+  assert.equal(q.inResume(movie), true);
+  assert.throws(() => q.importData({}), /non validi/);
+  assert.equal(q.importData([{}, null, { item: movie, records: [{ completed: true }] },
+    { item: series, records: [{ ...episode, episode: 17, updatedAt: Number.MAX_SAFE_INTEGER }] }]), 0);
+  assert.equal(q.history().length, 2);
+});
+
+test('un errore di scrittura esplicita lascia inalterati i dati e permette di ritentare Annulla', () => {
+  const storage = new Map();
+  const p = open(storage);
+  p.save(series, episode);
+  const set = storage.set.bind(storage);
+  storage.set = () => { throw new Error('Spazio insufficiente'); };
+  for (const action of [() => p.hide(series), () => p.mark(series, rows, true, rows),
+    () => p.clear(series), () => p.clearAll(), () => p.importData([])]) {
+    assert.throws(action, /Spazio insufficiente/);
+    assert.equal(p.inResume(series), true);
+    assert.equal(p.history().length, 1);
+  }
+  storage.set = set;
+  const undo = p.clear(series);
+  storage.set = () => { throw new Error('Spazio insufficiente'); };
+  assert.throws(undo, /Spazio insufficiente/);
+  assert.equal(p.latest(series), null);
+  storage.set = set;
+  undo();
+  assert.equal(open(storage).get(series).position, episode.position);
 });

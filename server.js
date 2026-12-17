@@ -11,16 +11,16 @@ const metadata = require('./package.json');
 
 const PORT = process.env.PORT || 8787;
 const PUBLIC = path.join(__dirname, 'public');
-const desktopCatalog = () => metadata.anymineDesktop === true && process.env.ANIMINE_BUILD === 'desktop';
+const desktopCatalog = () => metadata.anymineDesktop === true && process.env.ANYMINE_BUILD === 'desktop';
 
-// Desktop e Android impostano ANIMINE_BUILD e la cartella dei download; la versione web scarica
-// solo se chi avvia il server indica ANIMINE_DOWNLOADS_DIR.
+// Desktop e Android impostano ANYMINE_BUILD e la cartella dei download; la versione web scarica
+// solo se chi avvia il server indica ANYMINE_DOWNLOADS_DIR.
 const BUILDS = ['desktop', 'android'];
 const downloads = createDownloadService({
   sources,
-  build: BUILDS.includes(process.env.ANIMINE_BUILD) ? process.env.ANIMINE_BUILD : 'web',
-  dataDir: process.env.ANIMINE_DATA_DIR || path.join(__dirname, 'data'),
-  folder: process.env.ANIMINE_DOWNLOADS_DIR || '',
+  build: BUILDS.includes(process.env.ANYMINE_BUILD) ? process.env.ANYMINE_BUILD : 'web',
+  dataDir: process.env.ANYMINE_DATA_DIR || path.join(__dirname, 'data'),
+  folder: process.env.ANYMINE_DOWNLOADS_DIR || '',
 });
 
 const MIME = {

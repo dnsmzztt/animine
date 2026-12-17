@@ -20,7 +20,7 @@ if (!$current.Parent -or $current.Parent.FullName -ne $work.Parent.FullName -or
     (Test-Path -LiteralPath $newApp) -or (Test-Path -LiteralPath (Join-Path $Stage 'previous'))) {
   throw 'Per aggiornare, usa la cartella AnyMine estratta dallo ZIP in una posizione scrivibile.'
 }
-if ($env:ANIMINE_DATA_DIR -and ([IO.Path]::GetFullPath($env:ANIMINE_DATA_DIR) + '\').StartsWith(
+if ($env:ANYMINE_DATA_DIR -and ([IO.Path]::GetFullPath($env:ANYMINE_DATA_DIR) + '\').StartsWith(
     $current.FullName + '\', [StringComparison]::OrdinalIgnoreCase)) {
   throw 'Sposta la libreria fuori dalla cartella del programma prima di aggiornare.'
 }

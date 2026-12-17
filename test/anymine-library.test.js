@@ -32,7 +32,7 @@ test('AnyMine cerca per titolo, tipo e genere e conserva l’ordine delle copert
 });
 
 test('AnyMine mantiene le scelte al riavvio senza ripopolare una cronologia svuotata', () => {
-  const storage = new Map([['animaflow:source', 'saturn']]);
+  const storage = new Map([['anymine:source', 'saturn']]);
   const library = open(storage);
   assert.equal(library.toggleFavorite(0), true);
   assert.equal(library.toggleFavorite(3), false);
@@ -44,7 +44,7 @@ test('AnyMine mantiene le scelte al riavvio senza ripopolare una cronologia svuo
   next.resetExamples();
   assert.equal(next.history().length, 8);
   assert.equal(storage.size, 2);
-  assert.equal(storage.get('animaflow:source'), 'saturn');
+  assert.equal(storage.get('anymine:source'), 'saturn');
 });
 
 test('AnyMine passa alla stagione successiva e preserva i secondi dei video locali', () => {

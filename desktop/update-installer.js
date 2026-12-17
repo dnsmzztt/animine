@@ -5,6 +5,7 @@ const path = require('node:path');
 const { execFile, spawn } = require('node:child_process');
 const { promisify } = require('node:util');
 const { setTimeout: wait } = require('node:timers/promises');
+const { previousName } = require('../public/profile-migration');
 const { downloadUpdate } = require('./update-feed');
 
 const run = promisify(execFile);
@@ -15,6 +16,14 @@ const prefix = '.anymine-update-';
 
 function appDirectory(executable) {
   return mac ? path.resolve(path.dirname(executable), '../..') : path.dirname(executable);
+}
+
+function matchesMacBinary(output, arch) {
+  const cpu = arch === 'arm64' ? 'arm64' : arch === 'x64' ? 'x86_64' : null;
+  if (!cpu) return false;
+  // file -b elenca una riga per architettura nei binari universali.
+  return output.split('\n').some(line =>
+    /(?:^|:\s+)Mach-O 64-bit executable (arm64|x86_64)(?:\s|$)/.exec(line)?.[1] === cpu);
 }
 
 async function prepareMac(archive, stage, version, arch) {
@@ -29,11 +38,10 @@ async function prepareMac(archive, stage, version, arch) {
   const info = JSON.parse(plist.stdout);
   const pkg = JSON.parse(await fs.promises.readFile(path.join(contents, 'Resources/app/package.json'), 'utf8'));
   const binary = await run('/usr/bin/file', ['-b', path.join(contents, 'MacOS/AnyMine')]);
-  // L'identificatore del bundle resta quello storico anche dopo la rinomina.
-  if (info.CFBundleIdentifier !== 'it.animine.desktop' || info.CFBundleExecutable !== 'AnyMine' ||
+  if (info.CFBundleIdentifier !== 'it.anymine.desktop' || info.CFBundleExecutable !== 'AnyMine' ||
       pkg.productName !== 'AnyMine' || pkg.anyminePreview ||
       info.CFBundleShortVersionString !== version || pkg.name !== 'anymine' || pkg.version !== version ||
-      pkg.main !== 'desktop/main.js' || !binary.stdout.includes(arch === 'arm64' ? 'arm64' : 'x86_64')) {
+      pkg.main !== 'desktop/main.js' || !matchesMacBinary(binary.stdout, arch)) {
     throw new Error('Pacchetto incompatibile.');
   }
   await run('/usr/bin/codesign', ['--verify', '--deep', '--strict', bundle]);
@@ -45,7 +53,7 @@ function createInstaller(executable = process.execPath) {
     throw new Error('Sposta AnyMine in Applicazioni e riaprila prima di aggiornare.');
   }
   // Una libreria personalizzata non deve finire nella copia che verrà rimossa.
-  const library = process.env.ANIMINE_DATA_DIR;
+  const library = process.env.ANYMINE_DATA_DIR;
   if (library) {
     const resolved = dir => fs.existsSync(dir) ? fs.realpathSync(dir) : path.resolve(dir);
     const relative = path.relative(resolved(appDir), resolved(library));
@@ -63,11 +71,14 @@ function createInstaller(executable = process.execPath) {
   const script = mac ? 'install-mac.sh' : 'install-windows.ps1';
   const helper = path.join(stage, script);
   const archive = path.join(stage, 'update.zip');
-  async function prepare(asset, onProgress) {
+  async function prepare(asset, onProgress, targetArch) {
+    // Su macOS si accede alla cartella accanto al bundle solo a seguito di
+    // un aggiornamento richiesto, quando la nuova area di lavoro esiste già.
+    if (mac) void cleanupStages(executable);
     await downloadUpdate(asset, archive, onProgress);
     try {
       if (mac) {
-        await prepareMac(archive, stage, asset.version, process.arch);
+        await prepareMac(archive, stage, asset.version, targetArch);
       } else {
         await run(powershell, [...psFlags, path.join(__dirname, 'prepare-windows.ps1'),
           '-Archive', archive, '-Stage', stage, '-AppDir', appDir, '-Version', asset.version, '-Arch', process.arch],
@@ -112,30 +123,39 @@ function createInstaller(executable = process.execPath) {
   return { prepare, start, discard };
 }
 
+// L'installer Windows 0.7.0 usa ancora il parametro precedente. Le nuove
+// installazioni lo accettano solo per confermare un passaggio già autorizzato.
+function activeStage(args = process.argv, platform = process.platform) {
+  const keys = ['--anymine-update='];
+  if (platform === 'win32') keys.push('--' + previousName.toLowerCase() + '-update=');
+  for (const key of keys) {
+    const value = args.find(arg => arg.startsWith(key))?.slice(key.length);
+    if (value && /^\.anymine-update-[a-zA-Z0-9]{6}$/.test(value)) return value;
+  }
+}
+
 // I tentativi interrotti lasciano accanto all'app copie complete del programma.
-// Dopo un avvio riuscito quelle più vecchie di un'ora non servono più.
-function cleanupStages(executable = process.execPath, now = Date.now()) {
+// Letture e rimozioni non devono bloccare la finestra o il server locale.
+async function cleanupStages(executable = process.execPath, now = Date.now()) {
   const parent = path.dirname(appDirectory(executable));
-  const active = process.argv.find(item => item.startsWith('--animine-update='))?.slice('--animine-update='.length);
+  const active = activeStage();
   let names;
-  try { names = fs.readdirSync(parent); } catch { return; }
+  try { names = await fs.promises.readdir(parent); } catch { return; }
   for (const name of names) {
     if (!/^\.anymine-update-[a-zA-Z0-9]{6}$/.test(name) || name === active) continue;
     const dir = path.join(parent, name);
     try {
-      const info = fs.lstatSync(dir);
+      const info = await fs.promises.lstat(dir);
       if (!info.isDirectory() || now - info.mtimeMs < 60 * 60 * 1000) continue;
-      fs.rmSync(dir, { recursive: true, force: true });
-    } catch { /* File ancora occupato: riprova al prossimo avvio. */ }
+      await fs.promises.rm(dir, { recursive: true, force: true });
+    } catch { /* File occupato, riprova alla prossima pulizia. */ }
   }
 }
 
 // Solo il nuovo processo conferma che la finestra si è caricata correttamente.
 function confirmStartup(version) {
-  const arg = process.argv.find(item => item.startsWith('--animine-update='));
-  if (!arg) return;
-  const name = arg.slice('--animine-update='.length);
-  if (!/^\.anymine-update-[a-zA-Z0-9]{6}$/.test(name)) return;
+  const name = activeStage();
+  if (!name) return;
   const stage = path.join(path.dirname(appDirectory(process.execPath)), name);
   try {
     if (!fs.lstatSync(stage).isDirectory() || !fs.existsSync(path.join(stage, 'proceed'))) return;
@@ -143,4 +163,4 @@ function confirmStartup(version) {
   } catch { /* In assenza della conferma rimane la copia di ripristino. */ }
 }
 
-module.exports = { createInstaller, confirmStartup, cleanupStages, prepareMac };
+module.exports = { createInstaller, confirmStartup, cleanupStages, prepareMac, activeStage, matchesMacBinary };

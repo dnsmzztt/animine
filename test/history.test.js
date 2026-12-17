@@ -6,8 +6,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'animine-history-'));
-process.env.ANIMINE_DATA_DIR = dir;
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'anymine-history-'));
+process.env.ANYMINE_DATA_DIR = dir;
 const store = require('../store');
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
@@ -54,7 +54,7 @@ test('il backup si reimporta unendo i dati e tenendo il progresso più recente',
   store.setProgress('unity:9', '1', 300, 1400, false, 1000, series);
   store.setHidden('unity:9', true, 1500);
   const backup = JSON.parse(JSON.stringify(store.exportBackup()));
-  assert.equal(backup.kind, 'animine-backup');
+  assert.equal(backup.kind, 'anymine-backup');
 
   store.setProgress('unity:9', '1', 900, 1400, false, 2000, series);
   backup.progress['unity:9:2'] = { position: 1400, duration: 1400, completed: true, updatedAt: 1200 };
@@ -66,4 +66,15 @@ test('il backup si reimporta unendo i dati e tenendo il progresso più recente',
   assert.equal(progress['unity:9:2'].completed, true);
   assert.equal(store.getWatchlist().length, 2);
   assert.throws(() => store.importBackup({ kind: 'altro' }), /backup di AnyMine/);
+});
+
+test('importa i backup del profilo precedente ed esporta solo col nuovo identificativo', () => {
+  const { previousName } = require('../public/profile-migration');
+  const backup = { kind: previousName.toLowerCase() + '-backup', version: 1,
+    progress: { 'unity:42:1': { position: 99, duration: 600, updatedAt: 12345 } } };
+  assert.equal(store.importBackup(backup).progress, 1);
+  const merged = store.exportBackup();
+  assert.equal(merged.kind, 'anymine-backup');
+  assert.equal(merged.progress['unity:42:1'].position, 99);
+  assert.throws(() => store.importBackup({ ...backup, version: 99 }), /backup di AnyMine/);
 });

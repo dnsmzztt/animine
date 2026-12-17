@@ -1,4 +1,4 @@
-package it.animine.app;
+package it.anymine.app;
 
 import android.content.Context;
 import android.os.Build;
@@ -11,7 +11,7 @@ import org.json.JSONObject;
 import java.io.File;
 
 /**
- * Dischi dove AniMine può salvare: memoria del dispositivo e chiavette o dischi USB collegati.
+ * Dischi dove AnyMine può salvare: memoria del dispositivo e chiavette o dischi USB collegati.
  * Su ogni disco Android dà all'app una cartella privata, scrivibile senza permessi speciali.
  */
 final class Storage {

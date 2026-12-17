@@ -1,6 +1,6 @@
 'use strict';
 
-// Avvio di AniMine dentro l'app Android. Riusa server.js, fonti e download del desktop.
+// Avvio di AnyMine dentro l'app Android. Riusa server.js, fonti e download del desktop.
 // L'app passa cartelle, porta e una chiave segreta nuova a ogni avvio: il server ascolta solo
 // sul dispositivo e risponde solo a chi presenta la chiave, così le altre app installate non
 // possono usarlo né leggere la libreria.
@@ -22,16 +22,16 @@ fs.rmSync(process.argv[2], { force: true });
 const token = String(config.token || '');
 if (token.length < 32 || !config.portFile) throw new Error('Avvio Android senza chiave o file della porta');
 
-process.env.ANIMINE_BUILD = 'android';
-process.env.ANIMINE_DATA_DIR = config.dataDir;
-process.env.ANIMINE_DOWNLOADS_DIR = config.downloadsDir;
+process.env.ANYMINE_BUILD = 'android';
+process.env.ANYMINE_DATA_DIR = config.dataDir;
+process.env.ANYMINE_DOWNLOADS_DIR = config.downloadsDir;
 process.env.TMPDIR = config.tmpDir;
 process.env.HOME = config.homeDir;
 const server = require('./server');
 const handle = server.listeners('request')[0];
 server.removeAllListeners('request');
 
-const COOKIE = 'animine_session';
+const COOKIE = 'anymine_session';
 const expected = Buffer.from(token);
 const sameToken = value => {
   const given = Buffer.from(String(value || ''));
@@ -60,9 +60,9 @@ server.on('request', (req, res) => {
     }).end();
     return;
   }
-  const header = req.headers['x-animine-token'];
+  const header = req.headers['x-anymine-token'];
   if (!sameToken(header) && !sameToken(cookieToken(req.headers.cookie))) {
-    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Accesso riservato all’app AniMine');
+    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Accesso riservato all’app AnyMine');
     return;
   }
   handle(req, res);
@@ -75,5 +75,5 @@ server.listen(0, '127.0.0.1', () => {
   fs.writeFileSync(config.portFile + '.tmp', String(port));
   fs.renameSync(config.portFile + '.tmp', config.portFile);
   started = true;
-  console.log(`AniMine pronto sulla porta ${port}`);
+  console.log(`AnyMine pronto sulla porta ${port}`);
 });

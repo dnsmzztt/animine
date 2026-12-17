@@ -1,7 +1,7 @@
 'use strict';
 
 (() => {
-  const updates = window.aniMineUpdates;
+  const updates = window.anyMineUpdates;
   if (!updates) return;
 
   const trigger = document.querySelector('#update-open');

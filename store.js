@@ -3,7 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const DATA_DIR = process.env.ANIMINE_DATA_DIR || path.join(__dirname, 'data');
+const DATA_DIR = process.env.ANYMINE_DATA_DIR || path.join(__dirname, 'data');
 const WATCHLIST_FILE = path.join(DATA_DIR, 'watchlist.json');
 const PROGRESS_FILE = path.join(DATA_DIR, 'progress.json');
 const HIDDEN_FILE = path.join(DATA_DIR, 'hidden.json');
@@ -193,7 +193,9 @@ function setHidden(animeKey, hidden, at = Date.now()) {
   return all;
 }
 
-const BACKUP_KIND = 'animine-backup';
+const { previousName } = require('./public/profile-migration');
+const BACKUP_KIND = 'anymine-backup';
+const IMPORT_KINDS = new Set([BACKUP_KIND, previousName.toLowerCase() + '-backup']);
 
 function exportBackup() {
   return {
@@ -204,7 +206,7 @@ function exportBackup() {
 
 // Unisce un backup senza perdere dati: tiene il progresso più recente di ogni episodio.
 function importBackup(backup) {
-  if (backup?.kind !== BACKUP_KIND || backup.version !== 1) throw new Error('Il file non è un backup di AnyMine.');
+  if (!IMPORT_KINDS.has(backup?.kind) || backup.version !== 1) throw new Error('Il file non è un backup di AnyMine.');
   const progress = readProgress();
   let progressCount = 0;
   if (backup.progress && typeof backup.progress === 'object' && !Array.isArray(backup.progress)) {

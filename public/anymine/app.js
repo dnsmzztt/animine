@@ -1,7 +1,8 @@
 'use strict';
 
 /* global $, $$, icon, esc, init, showView, state, loadHome, openDetail, openHistory, renderHistory,
-   renderWatchlist, scrollContainer, seriesInfoFor, resumeEntries, toast, sourceName, homeRequest, editionLabels, seriesCounts */
+   renderWatchlist, scrollContainer, seriesInfoFor, resumeEntries, toast, sourceName, homeRequest, editionLabels, seriesCounts, resumeTools, animeResumeTools,
+   refreshProgressViews, showMenu, updateFavoritesDot */
 
 (() => {
   // La libreria dimostrativa è inclusa solo nella build di anteprima.
@@ -61,7 +62,8 @@
     sources.setAttribute('aria-label', sources.title);
     sources.setAttribute('aria-controls', 'any-domains');
     sources.onclick = () => {
-      const type = state.view === 'sample' ? detail.item.type : state.view === 'discover' ? category : null;
+      const type = state.view === 'catalog' ? catalog.currentType() :
+        state.view === 'sample' ? detail.item.type : state.view === 'discover' ? category : null;
       window.anyDomains.open(['film', 'tv'].includes(type) ? 'catalog' : state.source);
     };
     $('#main').insertAdjacentHTML('afterbegin', `
@@ -87,7 +89,6 @@
     }
     $('#history-query').placeholder = 'Cerca un titolo';
     $('#watchlist-empty').textContent = 'Aggiungi un titolo ai preferiti dalla sua scheda.';
-    $('#downloads-empty').textContent = 'Nessun episodio scaricato. Per scaricare un anime, apri il menu di un episodio e scegli Scarica.';
     $('#releases-back').innerHTML = icon('arrow-left') + 'Anime';
     $('#releases-back').setAttribute('aria-label', 'Torna ad Anime');
     $('#watchlist-grid').before(section('am-favorites'));
@@ -98,7 +99,6 @@
     };
     document.addEventListener('anymine:online-closed', refreshProgress);
     document.addEventListener('anymine:player-closed', refreshProgress);
-    $('#am-card-dialog').addEventListener('close', refreshProgress);
     document.addEventListener('anymine:catalog', () => {
       if (state.view === 'watchlist') favorites();
     });
@@ -114,6 +114,7 @@
 
   function discover(type) {
     category = type;
+    $('#am-personal').dataset.expanded = '';
     resetSelection = true;
     showView('discover');
   }
@@ -126,7 +127,7 @@
 
   function onView(name) {
     document.body.classList.toggle('am-landing', name === 'discover' || name === 'home');
-    const current = name === 'sample' ? detail.item.type :
+    const current = name === 'catalog' ? catalog.currentType() : name === 'sample' ? detail.item.type :
       name === 'discover' ? category : ['home', 'releases', 'top', 'detail'].includes(name) ? 'anime' : null;
     for (const button of $$('#nav button')) {
       const active = (button.dataset.hub || 'anime') === current;
@@ -135,6 +136,11 @@
       else button.removeAttribute('aria-current');
     }
     if (name === 'discover') {
+      if (catalog.returning()) {
+        window.anyDiscover.resume();
+        personalShelf();
+        return;
+      }
       window.anyDiscover.start(category, resetSelection);
       resetSelection = false;
       shelves();
@@ -191,10 +197,51 @@
     return `<img class="poster" loading="lazy" referrerpolicy="no-referrer" src="${esc(url || '/app-mark.png')}" alt="">`;
   }
 
-  function tile({ item, number, record, upNext, live, action, subtitle }) {
+  function editProgress(action, message) {
+    let undo;
+    try { undo = action(); }
+    catch { toast('Impossibile salvare la modifica'); return; }
+    if (!undo) return toast('Nessuna modifica necessaria');
+    refreshProgressViews();
+    toast(message, () => {
+      try { undo(); }
+      catch { return toast('Ripristino non riuscito'); }
+      refreshProgressViews();
+    });
+  }
+
+  function progressTile(button, entry) {
+    const { item } = entry;
+    const card = document.createElement('div');
+    card.className = 'am-resume';
+    card.dataset.resumeKey = entry.animeKey || window.anyCatalogItems.identity(item);
+    const watched = () => editProgress(() => onlineProgress.mark(item, [entry], true), 'Segnato come visto');
+    const hide = () => editProgress(() => onlineProgress.hide(item), item.title + ' rimosso da Continua a guardare');
+    const tools = entry.animeKey ? animeResumeTools(entry, item.title) : resumeTools(item.title, watched, hide);
+    card.append(button, tools);
+    if (!entry.animeKey) {
+      const clear = () => {
+        if (item.type === 'tv' && !confirm('Cancellare dalla cronologia tutte le puntate di “' + item.title + '” e i loro progressi?')) return;
+        editProgress(() => onlineProgress.clear(item), item.title + ' rimosso dalla cronologia');
+      };
+      button.oncontextmenu = event => {
+        event.preventDefault();
+        showMenu($('#episode-menu'), button, [
+          ['circle-check', 'Segna come visto', watched],
+          ['x', 'Rimuovi da Continua a guardare', hide],
+          ['trash', item.type === 'tv' ? 'Cancella progressi della serie' : 'Cancella progressi del film', clear, true],
+        ], event);
+      };
+    }
+    return card;
+  }
+
+  function tile(entry) {
+    const { item, number, record, upNext, live, action, subtitle } = entry;
     const button = document.createElement('button');
     button.className = 'am-tile';
     button.dataset.type = item.type || 'anime';
+    if (live && item.type) button.dataset.amKey = window.anyCatalogItems.identity(item);
     const progress = record && !upNext ? Math.min(100, 100 * record.position / record.duration) : 0;
     const caption = subtitle || (number
       ? [live ? 'Ep. ' + number : part(item, number), upNext ? 'Prossimo episodio' :
@@ -205,6 +252,7 @@
       ${progress ? `<span class="am-meter"><i style="width:${progress}%"></i></span>` : ''}
       </span><strong>${esc(item.title)}</strong><small>${esc(caption)}</small>`;
     button.onclick = action || (() => openSample(item, number));
+    if (entry.animeKey || entry.kind === 'online') return progressTile(button, entry);
     return button;
   }
 
@@ -233,9 +281,11 @@
   }
 
   function personalShelf() {
-    const anime = category === 'all' ? liveResume() : [];
+    const source = window.anyDiscover.sourceFilter();
+    const anime = category === 'all' && !source ? liveResume() : [];
     const local = library?.resume({ playedOnly: true }) || [];
-    const records = onlineProgress.continueWatching(category, anime, local).map(entry => {
+    const records = onlineProgress.continueWatching(category, anime, local).filter(({ item }) =>
+      !source || item.source === source || item.sources?.includes(source) || item.detailPaths?.[source]).map(entry => {
       const { item, record, upNext } = entry;
       if (entry.kind === 'local') {
         const subtitle = part(item, entry.number) + ' · File locale · ' + duration(record.duration - record.position);
@@ -243,26 +293,35 @@
       }
       if (entry.kind !== 'online') return entry;
       const status = upNext ? 'Prossimo episodio' : 'Mancano ' + duration(record.duration - record.position);
-      return { ...entry, live: true, subtitle: onlinePart(entry) + ' · ' + status, action: () => catalog.open(item) };
+      return { ...entry, live: true, subtitle: onlinePart(entry) + ' · ' + status, action: event => catalog.open(item, undefined, event.currentTarget, source) };
     });
     const personal = $('#am-personal');
+    const active = document.activeElement?.closest?.('.am-resume');
+    const priorIndex = active ? [...active.parentElement.children].indexOf(active) : -1;
+    const expanded = records.length > 4 && personal.dataset.expanded === category;
     personal.replaceChildren();
-    if (!records.length) return;
-    const section = shelf('Continua a guardare', records.slice(0, 4), 'Cronologia', openHistory);
+    if (!records.length) {
+      if (active) $('[data-view="history"]').focus({ preventScroll: true });
+      return;
+    }
+    const section = shelf('Continua a guardare', expanded ? records : records.slice(0, 4), 'Cronologia', openHistory);
+    const grid = section.lastElementChild;
+    const button = section.querySelector('.am-heading button');
     if (records.length > 4) {
-      const button = section.querySelector('button');
-      const grid = section.lastElementChild;
-      button.textContent = 'Vedi tutti';
-      button.setAttribute('aria-expanded', 'false');
+      button.textContent = expanded ? 'Riduci' : 'Vedi tutti';
+      button.setAttribute('aria-expanded', String(expanded));
       button.onclick = () => {
-        const expanded = button.getAttribute('aria-expanded') === 'true';
-        button.textContent = expanded ? 'Vedi tutti' : 'Riduci';
-        button.setAttribute('aria-expanded', !expanded);
-        if (expanded) [...grid.children].slice(4).forEach(card => card.remove());
-        else grid.append(...records.slice(4).map(tile));
+        personal.dataset.expanded = expanded ? '' : category;
+        personalShelf();
+        personal.querySelector('.am-heading button').focus({ preventScroll: true });
       };
     }
     personal.append(section);
+    if (active) {
+      const next = [...grid.children].find(card => card.dataset.resumeKey === active.dataset.resumeKey) ||
+        grid.children[Math.min(priorIndex, grid.children.length - 1)];
+      (next?.querySelector('.am-tile') || button).focus({ preventScroll: true });
+    }
   }
 
   function shelves() {
@@ -413,8 +472,7 @@
   }
 
   function historyCard({ item, record, number }) {
-    const local = number != null;
-    const partName = local ? part(item, number) + ' · File locale' : onlinePart(record);
+    const partName = part(item, number) + ' · File locale';
     const title = item.title + ' · ' + partName;
     const time = new Date(record.updatedAt).toLocaleString('it-IT',
       { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -424,7 +482,7 @@
     const status = record.completed ? icon('circle-check') + 'Visto' : icon('hourglass-low') + duration(record.duration - record.position);
     card.innerHTML = `
       <button type="button" class="card-open" aria-label="${esc(title)}"></button>
-      <div class="history-thumb">${local ? art(item.id) : posterFor(item)}
+      <div class="history-thumb">${art(item.id)}
         ${record.completed ? '' : `<div class="episode-track"><div class="episode-progress" style="width:${100 * record.position / record.duration}%"></div></div>`}
       </div>
       <div class="history-body">
@@ -432,11 +490,10 @@
         <div class="history-facts"><span>${esc(partName)}</span><span class="time-left">${status}</span></div>
       </div>
       <button type="button" class="tool-btn history-remove" aria-label="Rimuovi ${esc(title)} dalla cronologia">${icon('x')}</button>`;
-    card.querySelector('.card-open').onclick = () => local ? openSample(item, number) :
-      catalog.open(item, { season: record.season, episode: record.episode });
+    const trigger = card.querySelector('.card-open');
+    trigger.onclick = () => openSample(item, number);
     card.querySelector('.history-remove').onclick = () => {
-      if (local) library.removeProgress(item.id, number);
-      else onlineProgress.remove(item, record.season, record.episode);
+      library.removeProgress(item.id, number);
       renderHistory();
       toast(item.title + ' rimosso dalla cronologia');
     };
@@ -444,26 +501,16 @@
   }
 
   function history({ query, filter }) {
+    if (!library) return;
     const q = query.trim().toLocaleLowerCase('it');
-    const local = library?.history({ playedOnly: true }) || [];
-    const online = onlineProgress.history().map(record => ({ item: record.item, record }));
-    const records = [...online, ...local].filter(({ item, record }) =>
+    const records = library.history({ playedOnly: true }).filter(({ item, record }) =>
       item.title.toLocaleLowerCase('it').includes(q) && (filter === 'all' || (filter === 'done') === record.completed))
       .sort((a, b) => b.record.updatedAt - a.record.updatedAt);
-    $('#history-stats').hidden = !Object.keys(state.progress).length;
-    if (!$('#history-stats').hidden) {
-      const stat = $('#history-stats .stat-tile span');
-      stat.lastChild.textContent = 'Anime · Ultimi 7 giorni';
-    }
-    if (!records.length) {
-      $('#history-empty').textContent = q || filter !== 'all' ? 'Nessun titolo corrisponde alla ricerca.' :
-        'I film e gli episodi che guardi compariranno qui.';
-      return;
-    }
+    if (!records.length) return;
     $('#history-empty').classList.add('hidden');
     const section = document.createElement('section');
     section.className = 'history-day';
-    section.innerHTML = '<h3>Film, serie TV e video locali</h3><div class="history-rows"></div>';
+    section.innerHTML = '<h3>Video di esempio</h3><div class="history-rows"></div>';
     section.lastElementChild.append(...records.map(historyCard));
     $('#history-list').prepend(section);
   }
@@ -474,8 +521,11 @@
     if (state.view !== 'home' && !homeRequest) loadHome(true);
   }
 
-  window.anyMine = { onView, backToHome, favorites, history, animeLoading, animeLoaded, libraryLoaded, ...window.anySearch };
+  window.anyMine = { onView, backToHome, editProgress, refreshResume: personalShelf,
+    hasFreshEpisodes: window.anyEpisodeNews.pending, acknowledgeFresh: window.anyEpisodeNews.acknowledge,
+    favorites, history, animeLoading, animeLoaded, libraryLoaded, ...window.anySearch };
   setup();
+  window.anyEpisodeNews.start();
   $('#gq').maxLength = 120;
   init();
   $('#search-open').title = 'Cerca un titolo (' + (/Mac/.test(navigator.platform) ? '⌘F' : 'Ctrl+F') + ')';

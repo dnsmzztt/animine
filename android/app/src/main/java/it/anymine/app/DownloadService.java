@@ -1,4 +1,4 @@
-package it.animine.app;
+package it.anymine.app;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -52,7 +52,7 @@ public class DownloadService extends Service {
             manager.createNotificationChannel(channel);
         }
         PowerManager power = (PowerManager) getSystemService(POWER_SERVICE);
-        wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AniMine:downloads");
+        wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AnyMine:downloads");
         wakeLock.setReferenceCounted(false);
     }
 
@@ -77,7 +77,7 @@ public class DownloadService extends Service {
         new Thread(() -> {
             JSONObject state = fetchState();
             handler.post(() -> apply(state));
-        }, "animine-download-state").start();
+        }, "anymine-download-state").start();
     }
 
     private JSONObject fetchState() {

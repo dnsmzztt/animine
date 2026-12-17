@@ -60,7 +60,7 @@ body:not(.watching) #main { padding-inline: var(--gutter); }
   gap: 10px; font-weight: 650; color: #eeedfc; margin-bottom: 12px; line-height: 1.4; }
 .am-kicker::before { content: ""; width: 20px; height: 2px; background: var(--key); }
 .am-kicker span { color: #c3bdd5; font-size: 10px; }
-/* Mantieni il carattere dei titoli di AniMine definito nel foglio condiviso. */
+/* Mantieni il carattere dei titoli definito nel foglio condiviso. */
 .am-lead h1 { margin: 0; font-size: clamp(30px, 3.7vw, 62px); line-height: 1.1; letter-spacing: -.045em;
   text-wrap: balance; color: white; max-width: 70%; overflow-wrap: anywhere; text-shadow: 0 2px 12px rgba(0,0,0,.6); }
 @media (max-width: 600px) { .am-lead h1 { font-size: clamp(26px, 7vw, 35px); } }
@@ -218,17 +218,66 @@ body:not(.watching) #main { padding-inline: var(--gutter); }
 #view-discover .am-catalog-status button:hover { color: white; }
 .gq-item .am-cover { width: 38px; min-width: 38px; border-radius: 6px; }
 .gq-item .am-cover b { display: none; }
-#am-card-dialog { width: min(660px, calc(100vw - 32px)); padding: clamp(20px,3vw,34px); grid-template-columns: 31% minmax(0,1fr);
-  border-radius: 20px; border: 1px solid #353b54; background: #151927; color: var(--text); box-shadow: var(--shadow);
-  max-height: calc(100dvh - 34px); gap: 28px; align-items: center; }
-#am-card-dialog[open] { display: grid; }
-#am-card-dialog::backdrop { background: #030617b8; backdrop-filter: blur(7px); }
-#am-card-close { position: absolute; right: 12px; top: 12px; }
-#am-card-dialog h2 { font-size: 24px; line-height: 1.25; margin: 0; letter-spacing: -.035em; overflow-wrap: anywhere; }
-#am-card-dialog p { line-height: 1.55; font-size: 14px; margin-block: 14px; }
-#am-card-dialog .am-kicker { padding-right: 28px; }
+/* La scheda condivide con Anime tipografia, copertina, comandi e griglia episodi. */
+#am-detail-hero {
+  margin: 4px 0 32px; border: 1px solid #383543; border-radius: 20px; overflow: hidden; background: #141622;
+}
+#am-detail-hero .series-hero { grid-template-columns: minmax(0, 1fr); }
+#am-detail-hero .series-actions { align-items: center; }
+#am-detail-hero [hidden] { display: none; }
+#am-watch { display: contents; }
+#am-watch p {
+  order: 4; flex: 1 0 100%; margin: 2px 0 0; color: #cec9dd; line-height: 1.5; font-size: 13px;
+}
+#am-card-plot {
+  color: #ccd0de; max-width: 80ch; line-height: 1.65; margin: 0; overflow-wrap: anywhere; white-space: pre-line;
+}
+#am-card-plot ~ .series-genres { margin-top: 14px; }
+#am-plot-more { margin-top: 12px; gap: 10px; }
+#am-plot-more::after {
+  content: ''; width: 6px; height: 6px; border: solid currentColor; border-width: 0 2px 2px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+#am-plot-more[aria-expanded=true]::after { transform: translateY(2px) rotate(225deg); }
+@media (max-width: 600px) {
+  #am-detail-hero { margin: 2px 0 26px; border-radius: 16px; }
+  #am-card-plot { font-size: 14px; }
+  #am-detail-hero .series-actions button { padding-inline: 14px; max-width: 100%; }
+}
 @media (max-width: 560px) {
-  #am-card-dialog[open] { display: flex; flex-direction: column; gap: 16px; }
-  #am-card-dialog .am-cover { width: 130px; flex: none; }
   .am-catalog-status { font-size: 13px; align-items: flex-start; flex-direction: column; gap: 0; padding-block: 6px 12px; }
+}
+
+/* La copertina e le azioni sono pulsanti fratelli, raggiungibili anche da tastiera. */
+.am-resume { position: relative; min-width: 0; }
+#am-personal .am-resume .am-tile { width: 100%; }
+#am-personal .am-resume .card-tools { opacity: 1; top: 8px; right: 8px; gap: 5px; }
+#am-personal .am-resume .tool-btn {
+  display: grid; place-items: center; width: 32px; height: 32px; padding: 0;
+  background: #0b0d19df; color: #f6f4ff; border: 1px solid #ffffff3b;
+  box-shadow: 0 2px 6px #0003; backdrop-filter: blur(8px);
+}
+#am-personal .am-resume .tool-btn:hover,
+#am-personal .am-resume .tool-btn:focus-visible { background: #352c53; border-color: #cab4ff; }
+#am-personal .am-resume .tool-btn .ico { width: 17px; height: 17px; }
+@media (max-width: 480px) {
+  #am-personal .am-resume .card-tools { top: 5px; right: 5px; gap: 4px; }
+  #am-personal .am-resume .tool-btn { width: 29px; height: 29px; }
+}
+
+.am-poster-item { min-width: 0; position: relative; scroll-snap-align: start; }
+#main .am-poster-item .am-catalog-card { width: 100%; }
+#main .am-poster-item .am-heart {
+  position: absolute; top: 8px; right: 8px; display: grid; place-items: center;
+  width: 32px; height: 32px; border-radius: 50%; color: #fff; background: #0b0d19df;
+  border: 1px solid #ffffff3b; box-shadow: 0 2px 6px #0003; backdrop-filter: blur(8px);
+}
+#main .am-heart .ico { width: 17px; height: 17px; }
+#main .am-heart[aria-pressed="true"], #main .am-heart:hover { background: var(--grad); }
+@media (hover: hover) {
+  #main .am-poster-item:not(:hover):not(:focus-within) .am-heart[aria-pressed="false"] { opacity: 0; }
+}
+@media (max-width: 600px) {
+  #main .am-poster-item .am-heart { top: 5px; right: 5px; width: 28px; height: 28px; }
+  .am-poster-item .new-episode { left: 5px; top: 5px; font-size: 11px; padding: 3px 5px; }
 }

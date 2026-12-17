@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.10)
-project(animine)
+project(anymine)
 
 set(LIBNODE ${CMAKE_SOURCE_DIR}/../../../libnode)
 

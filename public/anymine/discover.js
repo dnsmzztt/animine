@@ -33,9 +33,9 @@
       section.querySelector('.am-strip-actions').hidden = room <= 1 && !section.classList.contains('expanded');
     };
     for (const [index, item] of items.entries()) {
-      const card = catalog.card(item, false, format === 'wide');
+      const card = catalog.card(item, false, format === 'wide', source);
       // L'ordine viene dalla classifica mista, la posizione è relativa ai titoli visibili.
-      if (format === 'ranked') card.dataset.rank = index + 1;
+      if (format === 'ranked') card.querySelector('.am-catalog-card').dataset.rank = index + 1;
       list.append(card);
     }
     prev.onclick = () => list.scrollBy({ left: -list.clientWidth, behavior: 'smooth' });
@@ -74,7 +74,7 @@
       add(item);
     }
     window.anySpotlight.render($('#am-lead'), picks, {
-      category: category + source, open: catalog.open, isSaved: catalog.isSaved,
+      category: category + source, open: item => catalog.open(item, undefined, undefined, source), isSaved: catalog.isSaved,
       toggle: catalog.toggle, loading: !catalog.loaded(),
     });
   }
@@ -187,7 +187,7 @@
       for (const [index, item] of items.entries()) {
         const key = identity(item);
         if (seen.has(key)) continue;
-        const card = catalog.card(item);
+        const card = catalog.card(item, false, false, source);
         list.insertBefore(card, list.children[index] || null);
         seen.set(key, card);
       }
@@ -215,7 +215,8 @@
     online.after(anime);
     online.replaceChildren();
     anime.hidden = !!source || filter !== 'home' || category !== 'all';
-    $('#am-personal').hidden = !!source || filter !== 'home';
+    $('#am-personal').hidden = filter !== 'home';
+    if (filter === 'home') window.anyMine?.refreshResume?.();
     const samples = $('#am-local');
     if (samples) samples.hidden = !!source || filter !== 'home';
     if (filter === 'home') {
@@ -238,8 +239,10 @@
     if (filter === 'home') render();
     else spotlight(catalog.entries(category === 'all' ? undefined : category, source));
   });
-  document.getElementById('am-card-dialog').addEventListener('close', () => {
-    if (state.view === 'discover') spotlight(catalog.entries(category === 'all' ? undefined : category, source));
-  });
-  window.anyDiscover = { start, atHome: () => category === 'all' && !source && filter === 'home' };
+  // Al ritorno dalla scheda conserva filtri, pagine già scaricate e righe espanse.
+  function resume() {
+    if (filter === 'home' && !$('#am-online .am-catalog-card')) return render();
+    spotlight(catalog.entries(category === 'all' ? undefined : category, source));
+  }
+  window.anyDiscover = { start, resume, sourceFilter: () => state.view === 'discover' ? source : '', atHome: () => category === 'all' && !source && filter === 'home' };
 })();

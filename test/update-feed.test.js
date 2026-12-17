@@ -51,14 +51,14 @@ test('sceglie solo lo ZIP della piattaforma e confronta numericamente le version
 
 test('dopo la rinomina accetta solo gli asset AnyMine della nuova repository', async t => {
   const file = zip('Windows-x64');
-  const old = { ...file, name: file.name.replace('AnyMine-', 'AniMine-'), url: file.url.replace('AnyMine-', 'AniMine-') };
+  const old = { ...file, name: file.name.replace('AnyMine-', 'Altro-'), url: file.url.replace('AnyMine-', 'Altro-') };
   let data = release(old, file);
   const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(data));
   const check = () => findUpdate('0.7.0', 'win32', 'x64');
   assert.deepEqual(await check(), file);
   data = release(old);
   await assert.rejects(check, /non è ancora disponibile/);
-  const legacyRepo = { ...file, url: file.url.replace('/anymine/', '/animine/') };
+  const legacyRepo = { ...file, url: file.url.replace('/anymine/', '/altro/') };
   data = release(legacyRepo);
   await assert.rejects(check, /non sono validi/);
   const count = fetch.mock.callCount();

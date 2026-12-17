@@ -2,7 +2,8 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { findTitle, resolveEpisodes, safePage } = require('../desktop/online-player');
+const { identity } = require('../public/anymine/catalog-items');
+const { findTitle, resolveEpisodes, safePage, latestEpisode, catalogRequest } = require('../desktop/online-player');
 
 const alta = 'altadefinizione';
 const euro = 'eurostreaming';
@@ -35,8 +36,9 @@ function fixture() {
     fetchText: transport(alta),
     async browse(query) { queries.push(query); return { items: candidates[query.source] }; },
   };
-  return { checks, queries, requests, pages, state, candidates,
-    resolve: item => resolveEpisodes(item, sources, transport(euro)) };
+  return { checks, queries, requests, pages, state, candidates, sources,
+    resolve: item => resolveEpisodes(item, sources, transport(euro)),
+    latest: item => latestEpisode(item, sources, transport(euro)) };
 }
 
 test('findTitle distingue formato e anno, normalizza spazi e punteggiatura e scarta le ambiguità', () => {
@@ -154,13 +156,196 @@ test('safePage vincola AltaDefinizione alla stessa origine e alla stessa scheda'
 
 test('safePage limita Eurostreaming al collegamento scelto e ai domini ammessi del lettore', () => {
   const target = 'https://uprot.net/msf/ABC1';
-  for (const href of [target, 'https://maxstream.video/video', 'https://www.maxstream.video/video']) {
-    assert.ok(safePage(href, euro, target));
-  }
+  assert.ok(safePage(target, euro, target));
+  assert.equal(safePage('https://maxstream.video/video', euro, target), false);
   for (const href of [target + '2', target + '?a=1', target.replace('/msf/', '/msd/'),
     'http://maxstream.video/video', 'https://maxstream.video.example.org/video',
     'https://maxstream.video@other.example/video', 'https://a:b@maxstream.video/video',
     'https://example.maxstream.video/video', 'https://maxstream.video:8443/video', 'file:///video', 'about:blank']) {
     assert.equal(safePage(href, euro, target), false);
+  }
+});
+
+test('la pagina unificata restituisce metadati e nessun dato di navigazione nel testo', async () => {
+  const { resolveTitle } = require('../desktop/online-player');
+  const f = fixture();
+  f.pages[alta] = '<section id="movie-details"><img src="/poster.jpg" class="movie_entry-poster">' +
+    '<span class="label imdb">8.8</span><span>148<!-- --> min</span><div class="movie_entry-plot">Testo &amp; trama.</div>' +
+    '<div>Anno:</div><div>2010</div><div>Genere:</div><div><a>Azione</a>, <a>Avventura</a></div></section>' + filmPage;
+  const data = await resolveTitle(film, f.sources);
+  assert.deepEqual(data.metadata, { description: 'Testo & trama.', year: 2010, rating: 8.8, runtime: '148 min',
+    genres: ['Azione', 'Avventura'], poster: origins[alta] + '/poster.jpg' });
+  assert.equal(data.embed, 'https://v.vidxgo.co/1234567');
+});
+
+test('la superficie ammette solo il video del titolo e della puntata selezionati', () => {
+  const { matchesMediaFrame: match } = require('../desktop/online-player');
+  const embed = 'https://v.vidxgo.co/0903747/1/1?se=0';
+  assert.ok(match('https://v.vidxgo.co/0903747/1/2?se=0', alta, embed, 1, 2, true));
+  for (const address of [embed, embed.replace('0903747', '9999'), embed + '&other=1',
+    'https://v.vidxgo.co.example.org/0903747/1/2', 'https://v.vidxgo.co/0903747']) {
+    assert.equal(match(address, alta, embed, 1, 2, true), false);
+  }
+  assert.equal(match('https://v.vidxgo.co/0903747', alta, 'https://v.vidxgo.co/0903747', 1, 1, false), true);
+  assert.equal(match('https://uprot.net/msf/ABC1', euro), false);
+});
+
+test('esclude link privati, origini esterne e comunicazioni non valide dal lettore', () => {
+  const { publicStream, validControl, sanitizeMedia } = require('../desktop/online-player');
+  const base = 'https://v.vidxgo.co';
+  assert.deepEqual(publicStream(base + '/film.m3u8', base), { url: base + '/film.m3u8', format: 'hls' });
+  for (const url of [base + '/movie.mp4?token=test', 'https://other.invalid/file.mp4', 'blob:' + base + '/xyz',
+    'http://127.0.0.1:18787/test.mp4', 'https://user@v.vidxgo.co/a.mp4', base + '/index.html']) {
+    assert.equal(publicStream(url, base), undefined);
+  }
+  const action = { id: 1, attempt: 9, action: 'seek', value: 120 };
+  assert.ok(validControl(action));
+  assert.ok(!validControl({ ...action, value: NaN }));
+  assert.ok(!validControl({ ...action, action: 'volume' }));
+  assert.ok(!validControl({ ...action, action: 'other' }));
+  assert.equal(sanitizeMedia({ duration: 1800, position: 1900, volume: 0.9 }), null);
+  const event = sanitizeMedia({ position: 45, duration: 1800, volume: 0.9, url: 'https://example.org/' });
+  assert.equal(event.position, 45);
+  assert.ok(!Object.hasOwn(event, 'url'));
+});
+
+test('un filtro esplicito limita anche i controlli di dominio e le richieste di dettaglio', async () => {
+  for (const source of [euro, alta]) {
+    const f = fixture();
+    const rows = await f.resolve({ ...tv, source });
+    assert.ok(rows.length > 0);
+    assert.deepEqual(f.checks, [source]);
+    assert.deepEqual(f.queries, []);
+    assert.deepEqual(f.requests.map(r => r.via), [source]);
+    assert.ok(rows.every(row => Object.keys(row.targets).join() === source));
+  }
+  const f = fixture();
+  f.state[euro].ok = false;
+  assert.deepEqual(await f.resolve({ ...tv, source: euro }), []);
+  assert.deepEqual(f.checks, [euro]);
+  assert.deepEqual(f.requests, []);
+});
+
+test('la sequenza di Eurostreaming abilita solo il lettore della puntata corrente', () => {
+  const { euroRoute } = require('../desktop/online-player');
+  const start = 'https://uprot.net/msf/ABC123';
+  const first = 'https://maxstream.video/abcdefgh/' + 'a'.repeat(32) + '/' + 'b'.repeat(59);
+  const watch = 'https://maxthu741.site/freeswatc3e/abc123def456/ghj789kjl567/' + 'a'.repeat(32);
+  const player = 'https://maxstream.video/abcdef12/abc123def456';
+  const route = euroRoute(start);
+  assert.ok(route.page(start));
+  assert.equal(route.redirect(watch), false);
+  assert.equal(route.media(player), false);
+  for (const url of [first + '?extra', first.replace('https:', 'http:'), first.replace('.video', '.video.invalid')]) {
+    assert.equal(route.redirect(url), false);
+  }
+  assert.ok(route.redirect(first));
+  assert.equal(route.redirect(first), false);
+  for (const url of [watch + '#film', watch.replace('741.site', '123.site'), watch.replace('https://', 'https://me@')]) {
+    assert.equal(route.redirect(url), false);
+  }
+  assert.ok(route.redirect(watch));
+  assert.ok(route.page(watch));
+  assert.equal(route.page(first), false);
+  assert.equal(route.redirect(watch), false);
+  assert.ok(route.media(player));
+  assert.equal(route.media(player.replace('abc123def456', 'ghj789kjl567')), false);
+  assert.equal(route.media(player + '?trailer=1'), false);
+  assert.equal(route.media(player.replace('maxstream.video', 'maxstream.video.invalid')), false);
+  assert.equal(euroRoute(start).media(player), false);
+  assert.equal(euroRoute('https://not-allowed.invalid').redirect(first), false);
+});
+
+test('spazio per i controlli e fattore di zoom non cambiano la geometria video nel fullscreen', () => {
+  const { positionView } = require('../desktop/online-player');
+  const win = { getContentSize: () => [2400, 1350], webContents: { getZoomFactor: () => 1.25 } };
+  const view = { setBounds(rect) { this.rect = rect; }, webContents: { getZoomFactor: () => 1 } };
+  const viewport = { x: 0, y: 0, width: 1920, height: 1080 };
+  for (const area of [viewport, { x: 0, y: 66.5, width: 1920, height: 935.5 }]) {
+    const video = positionView(win, view, { ...area, viewport });
+    assert.equal(view.rect.y + video.top, 0);
+    assert.equal(view.rect.x + video.left, 0);
+    assert.equal(video.width, 2400);
+    assert.equal(video.height, 1350);
+  }
+});
+
+test('latestEpisode confronta le stagioni delle fonti salvate e restituisce solo le coordinate', async () => {
+  const f = fixture();
+  assert.deepEqual(await f.latest(tv), { season: 2, episode: 1 });
+  assert.deepEqual(f.checks.sort(), [alta, euro]);
+  assert.deepEqual(f.queries, []);
+  assert.equal(f.requests.length, 2);
+
+  const fallback = fixture();
+  fallback.pages[euro] = () => ({ status: 503, text: '' });
+  assert.deepEqual(await fallback.latest(tv), { season: 1, episode: 2 });
+  fallback.state[alta].ok = false;
+  assert.equal(await fallback.latest(tv), null);
+});
+
+test('latestEpisode controlla solo le schede TV valide, senza cercare fonti mancanti', async () => {
+  const f = fixture();
+  for (const item of [null, film, { ...tv, detailPaths: {} },
+    { ...tv, detailPaths: { [euro]: '/login/', [alta]: 'https://example.invalid/serie' } }]) {
+    assert.equal(await f.latest(item), null);
+  }
+  assert.deepEqual(f.checks, []);
+  assert.deepEqual(f.requests, []);
+  assert.deepEqual(await f.latest({ ...tv, detailPaths: { [alta]: altaPath, [euro]: '/login/' } }),
+    { season: 1, episode: 2 });
+  assert.deepEqual(f.checks, [alta]);
+  assert.deepEqual(f.requests.map(({ url }) => url), [origins[alta] + altaPath]);
+  assert.deepEqual(f.queries, []);
+});
+
+test('catalogRequest conserva identità e ordine di visione anche fra due stagioni', async () => {
+  const card = { id: 8, item: { ...tv, poster: 'https://example.invalid/poster.jpg' },
+    episodes: await fixture().resolve(tv) };
+  const selected = { id: card.id, source: alta, row: card.episodes[1],
+    frameUrl: 'https://v.vidxgo.co/1234567/1/2?se=0',
+    stream: { url: 'https://v.vidxgo.co/video.m3u8', format: 'mp4', extra: 'ignorato' } };
+  const request = catalogRequest(card, selected);
+  assert.deepEqual(request, {
+    source: 'catalog', animeKey: 'catalog:' + identity(tv),
+    series: { ...card.item, source: alta, sources: [alta], detailPaths: { [alta]: altaPath } },
+    episode: { season: 1, episode: 2, title: 'Episodio 2', number: '1.2', next: { season: 2, episode: 1 } },
+    stream: { format: 'hls', url: selected.stream.url },
+  });
+  const last = catalogRequest(card, { id: card.id, source: euro, row: card.episodes.at(-1),
+    frameUrl: 'https://maxstream.video/abcdefgh/abc123def456', stream: { url: 'https://maxstream.video/ultimo.mp4' } });
+  assert.equal(last.animeKey, request.animeKey);
+  assert.deepEqual(last.episode, { season: 2, episode: 1, title: 'Le vele', number: '2.1' });
+  assert.deepEqual(last.series.detailPaths, { [euro]: euroPath });
+  assert.equal(last.stream.format, 'mp4');
+});
+
+test('catalogRequest separa un film dalla serie omonima e non aggiunge una puntata successiva', async () => {
+  const f = fixture();
+  f.pages[alta] = filmPage;
+  const card = { id: 9, item: { ...film, poster: 'file:///poster.jpg' }, episodes: await f.resolve(film) };
+  const request = catalogRequest(card, { id: card.id, source: alta, row: card.episodes[0],
+    frameUrl: 'https://v.vidxgo.co/1234567', stream: { url: 'https://v.vidxgo.co/film.mp4' } });
+  assert.equal(request.animeKey, 'catalog:' + identity(film));
+  assert.notEqual(request.animeKey, 'catalog:' + identity(tv));
+  assert.deepEqual(request.series, { ...film, source: alta, sources: [alta], detailPaths: { [alta]: filmPath } });
+  assert.deepEqual(request.episode, { season: 1, episode: 1, title: 'Il porto', number: '1.1' });
+});
+
+test('catalogRequest rifiuta selezioni scadute, righe estranee, fonti assenti e stream non pubblici', async () => {
+  const card = { id: 10, item: tv, episodes: await fixture().resolve(tv) };
+  const selected = { id: card.id, row: card.episodes[1], source: alta,
+    frameUrl: 'https://v.vidxgo.co/1234567/1/2?se=0', stream: { url: 'https://v.vidxgo.co/video.mp4' } };
+  assert.ok(catalogRequest(card, selected));
+  assert.equal(catalogRequest(null, selected), null);
+  assert.equal(catalogRequest(card, null), null);
+  for (const change of [{ id: 9 }, { row: { ...selected.row } }, { row: undefined }, { source: euro },
+    { stream: null }, { frameUrl: 'https://maxstream.video/player' }]) {
+    assert.equal(catalogRequest(card, { ...selected, ...change }), null);
+  }
+  for (const url of ['https://v.vidxgo.co/video.mp4?token=segreto', 'https://v.vidxgo.co:443/video.mp4',
+    'https://v.vidxgo.co/video.mp4#', 'https://maxstream.video/video.mp4', 'blob:https://v.vidxgo.co/abc',
+    'https://v.vidxgo.co/player.html']) {
+    assert.equal(catalogRequest(card, { ...selected, stream: { url, format: 'mp4' } }), null);
   }
 });

@@ -7,14 +7,14 @@
 #am-browse button, #am-browse select, #main .am-archive-footer button {
   font: 550 14px/1.2 -apple-system, BlinkMacSystemFont, sans-serif; color: #b7bdd0;
   white-space: nowrap; border-radius: 999px; cursor: pointer; min-height: 38px; padding: 0 15px; }
-#am-browse select, #am-season, #am-card-dialog .am-picker, #downloads-limit {
+#am-browse select, #am-season, #view-catalog .am-picker, #downloads-limit {
   appearance: none; -webkit-appearance: none; box-sizing: border-box;
   height: 40px; min-width: 0; padding: 0 42px 0 17px; border: 1px solid #ffffff29; border-radius: 20px;
   background: #171926 url('/anymine/chevron.svg') no-repeat right 14px center / 16px 16px;
   color: #e8e9f4; font: 550 14px/normal -apple-system, BlinkMacSystemFont, sans-serif;
   cursor: pointer; text-overflow: ellipsis; transition: background-color .15s, border-color .15s;
 }
-#am-browse select:focus-visible, #am-season:focus-visible, #am-card-dialog .am-picker:focus-visible, #downloads-limit:focus-visible {
+#am-browse select:focus-visible, #am-season:focus-visible, #view-catalog .am-picker:focus-visible, #downloads-limit:focus-visible {
   outline: 2px solid var(--tint); outline-offset: 3px;
 }
 #am-browse select:not(:has(option[value=""]:checked)) { color: #eee8ff; background-color: #26223c; border-color: #b59df46b; }
@@ -59,8 +59,6 @@
   filter: drop-shadow(4px 0 7px #000b); font-variant-numeric: tabular-nums; z-index: 1; pointer-events: none; }
 .am-strip.ranked .am-catalog-card[data-rank="10"]::before { font-size: clamp(40px, 34cqi, 78px); }
 .am-strip.ranked .am-catalog-card .am-cover { box-shadow: 0 5px 15px #0002; }
-#am-card-dialog .am-card-facts { color: var(--tint); font-size: 13px; line-height: 1.5; margin: 10px 0; }
-#am-card-dialog .am-card-body { min-width: 0; }
 /* Lascia spazio per portare i filtri in alto anche mentre arrivano le prime schede. */
 .am-archive { min-height: calc(100dvh - var(--header-height) - 70px); }
 .am-archive .am-heading span { font-size: 14px; color: var(--muted); }

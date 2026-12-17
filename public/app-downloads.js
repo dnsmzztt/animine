@@ -27,8 +27,42 @@ function errorText(error) {
 }
 
 const episodeLabel = number => String(number).padStart(2, '0');
-const compareEpisodes = (a, b) => (Number(a.episode.number) - Number(b.episode.number)) ||
-  String(a.episode.number).localeCompare(String(b.episode.number));
+const isCatalogDownload = item => item.source === 'catalog';
+const isMovieDownload = item => isCatalogDownload(item) && item.series.type === 'film';
+const compareEpisodes = (a, b) => isCatalogDownload(a) && isCatalogDownload(b)
+  ? a.episode.season - b.episode.season || a.episode.episode - b.episode.episode
+  : (Number(a.episode.number) - Number(b.episode.number)) ||
+    String(a.episode.number).localeCompare(String(b.episode.number));
+
+function catalogDownloadKey(item) {
+  const model = window.anyCatalogItems;
+  if (!model?.valid(item) || (item.type === 'film' && item.source !== 'altadefinizione')) return null;
+  return 'catalog:' + model.identity(item);
+}
+
+// Anche gli indici letti da un disco esterno devono rispettare l'identità della scheda.
+// «1.10» è la decima puntata della prima stagione, non un episodio decimale.
+function validDownload(item) {
+  if (!item?.episode || !item.series || typeof item.animeKey !== 'string') return false;
+  if (!isCatalogDownload(item)) return !item.animeKey.startsWith('catalog:');
+  const { season, episode, number } = item.episode;
+  return item.animeKey === catalogDownloadKey(item.series) && typeof item.id === 'string' && /^[a-z0-9-]+$/.test(item.id) &&
+    Number.isSafeInteger(season) && season > 0 && Number.isSafeInteger(episode) && episode > 0 &&
+    number === `${season}.${episode}` && (!isMovieDownload(item) || number === '1.1') &&
+    ['queued', 'downloading', 'error', 'done'].includes(item.status) &&
+    (item.status !== 'done' || ['hls', 'mp4'].includes(item.kind));
+}
+
+function catalogDownloadFor(item, season = 1, episode = 1) {
+  const key = catalogDownloadKey(item);
+  return key ? downloadFor(key, `${season}.${episode}`) : null;
+}
+
+function catalogDownloadsFor(item) {
+  const key = catalogDownloadKey(item);
+  return key ? [...downloads.byKey.values()].filter(row =>
+    row.animeKey === key && downloadState(row) === 'done').sort(compareEpisodes) : [];
+}
 
 function downloadFor(animeKey, number) {
   return downloads.byKey.get(animeKey + ':' + number) || null;
@@ -141,13 +175,13 @@ function localStream(animeKey, ep) {
 let streamPing = null;
 let onlineStreaming = false;
 
-// Il lettore esterno di Film e Serie TV non usa state.player. Mantieni la stessa
-// pausa durante i cambi di fonte e lasciala attiva se c'è ancora un anime online.
+// Durante la ricerca di una fonte per il catalogo la pausa resta attiva
+// anche se il supporto video viene sostituito.
 function setOnlineStreamingPause(active) {
   if (onlineStreaming === active) return;
   onlineStreaming = active;
   if (active) startStreamingPause();
-  else if (!state.player || state.player.local) stopStreamingPause();
+  else if (!state.player || state.player.catalog || state.player.local) stopStreamingPause();
 }
 
 function startStreamingPause() {
@@ -166,6 +200,12 @@ function stopStreamingPause(switching = false) {
 }
 
 function playDownloaded(item) {
+  if (!validDownload(item)) return;
+  if (isCatalogDownload(item)) {
+    const current = catalogDownloadFor(item.series, item.episode.season, item.episode.episode);
+    if (current?.id === item.id && downloadState(current) === 'done') return window.anyOnline?.openDownloaded?.(current);
+    return;
+  }
   const group = downloads.data.items
     .filter(row => row.animeKey === item.animeKey && row.status === 'done' && row.available)
     .sort(compareEpisodes);
@@ -196,6 +236,7 @@ async function refreshDownloads() {
 }
 
 function applyDownloads(data) {
+  data = { ...data, items: data.items.filter(validDownload) };
   downloads.data = data;
   downloads.byKey = new Map(data.items.map(item => [item.animeKey + ':' + item.episode.number, item]));
   const active = data.items.filter(item => item.status === 'queued' || item.status === 'downloading').length;
@@ -203,10 +244,18 @@ function applyDownloads(data) {
   nav.classList.toggle('has-activity', active > 0);
   nav.title = active ? `Download · ${active} in corso` : 'Download';
   // App Android: un servizio tiene vivi i download con lo schermo spento; si ferma da solo a coda vuota.
-  if (window.aniMineAndroid && active > 0 && !downloads.nativeBusy) window.aniMineAndroid.setDownloading(true);
+  if (window.anyMineAndroid && active > 0 && !downloads.nativeBusy) window.anyMineAndroid.setDownloading(true);
   downloads.nativeBusy = active > 0;
   updateEpisodeBadges();
   if (state.view === 'downloads') renderDownloads();
+  if (window.anyCatalogItems) {
+    const signature = JSON.stringify([data.pausedForStreaming, data.items.map(item =>
+      [item.id, item.status, item.available, item.progress, item.error, item.bytes, item.total])]);
+    if (signature !== downloads.catalogSignature) {
+      downloads.catalogSignature = signature;
+      document.dispatchEvent(new CustomEvent('anymine:downloads-changed'));
+    }
+  }
 }
 
 function openDownloads() {
@@ -243,15 +292,19 @@ function downloadRow(item) {
   row.dataset.dlId = item.id;
   const status = downloadState(item);
   const title = item.series.title;
-  const number = item.episode.number;
+  const { number, season, episode } = item.episode;
+  const label = isMovieDownload(item) ? 'Film' : isCatalogDownload(item)
+    ? `<strong>S${season} E${episode}</strong>` : `Episodio <strong>${esc(episodeLabel(number))}</strong>`;
+  const description = isMovieDownload(item) ? title : isCatalogDownload(item)
+    ? `${title}, stagione ${season}, episodio ${episode}` : `${title} episodio ${number}`;
   const cancel = status === 'queued' || status === 'downloading';
   const actions = [];
-  if (status === 'done') actions.push(`<button type="button" class="icon-btn dl-play" aria-label="Guarda ${esc(title)} episodio ${esc(number)}" title="Guarda">${icon('player-play-filled')}</button>`);
-  if (status === 'error') actions.push(`<button type="button" class="icon-btn dl-retry" aria-label="Riprova il download dell'episodio ${esc(number)}" title="Riprova">${icon('refresh')}</button>`);
-  actions.push(`<button type="button" class="icon-btn dl-remove" aria-label="${cancel ? 'Annulla' : 'Elimina'} il download dell'episodio ${esc(number)}" title="${cancel ? 'Annulla' : 'Elimina'}">${icon(cancel ? 'x' : 'trash')}</button>`);
+  if (status === 'done') actions.push(`<button type="button" class="icon-btn dl-play" aria-label="Guarda ${esc(description)}" title="Guarda">${icon('player-play-filled')}</button>`);
+  if (status === 'error') actions.push(`<button type="button" class="icon-btn dl-retry" aria-label="Riprova il download di ${esc(description)}" title="Riprova">${icon('refresh')}</button>`);
+  actions.push(`<button type="button" class="icon-btn dl-remove" aria-label="${cancel ? 'Annulla' : 'Elimina'} il download di ${esc(description)}" title="${cancel ? 'Annulla' : 'Elimina'}">${icon(cancel ? 'x' : 'trash')}</button>`);
   row.innerHTML = `${rowBadge(item)}
     <div class="dl-row-text">
-      <span class="dl-ep">Episodio <strong>${esc(episodeLabel(number))}</strong></span>
+      <span class="dl-ep"${isCatalogDownload(item) && item.episode.title ? ` title="${esc(item.episode.title)}"` : ''}>${label}</span>
       <span class="dl-meta${status === 'error' ? ' error' : ''}">${esc(rowStatus(item))}</span>
       ${cancel ? `<div class="dl-progress"><i style="width:${item.progress * 100}%"></i></div>` : ''}
     </div>
@@ -263,10 +316,19 @@ function downloadRow(item) {
   return row;
 }
 
+function downloadCount(rows) {
+  const movies = rows.filter(isMovieDownload).length;
+  const episodes = rows.length - movies;
+  return [movies && `${movies} film`, episodes && `${episodes} ${episodes === 1 ? 'episodio' : 'episodi'}`].filter(Boolean).join(' · ');
+}
+
 function seriesFacts(rows) {
+  const { series } = rows[0];
+  if (isMovieDownload(rows[0])) return [series.year, window.anyCatalogItems.sources[series.source]].filter(Boolean).join(' · ');
   const done = rows.filter(item => item.status === 'done').length;
   const size = rows.reduce((sum, item) => sum + (item.bytes || 0), 0);
-  const facts = [`${rows.length} ${rows.length === 1 ? 'episodio' : 'episodi'}`, formatBytes(size)];
+  const facts = [downloadCount(rows), formatBytes(size)];
+  if (isCatalogDownload(rows[0])) facts.unshift(series.year ? `Serie TV · ${series.year}` : 'Serie TV');
   if (done !== rows.length) facts.push(done === 1 ? '1 pronto' : done + ' pronti');
   return facts.join(' · ');
 }
@@ -276,18 +338,21 @@ function seriesGroup(rows) {
   const card = document.createElement('article');
   card.className = 'card dl-series';
   card.dataset.animeKey = animeKey;
+  const removeGroup = !isMovieDownload(rows[0]);
+  const poster = !isCatalogDownload(rows[0]) || /^https:\/\//i.test(series.poster) ? series.poster : null;
   card.innerHTML = `<header class="dl-series-head">
-      <div class="dl-thumb">${cardPoster(series.poster)}</div>
+      <div class="dl-thumb">${cardPoster(poster)}</div>
       <div class="dl-series-text"><span class="title">${esc(series.title)}</span>
         <span class="dl-series-facts">${esc(seriesFacts(rows))}</span></div>
-      <button type="button" class="icon-btn dl-series-remove" title="Elimina tutti" aria-label="Elimina tutti i download di ${esc(series.title)}">${icon('trash')}</button>
+      ${removeGroup ? `<button type="button" class="icon-btn dl-series-remove" title="Elimina tutti" aria-label="Elimina tutti i download di ${esc(series.title)}">${icon('trash')}</button>` : ''}
     </header>
     <div class="dl-rows"></div>`;
   card.querySelector('.dl-rows').append(...rows.map(downloadRow));
+  if (!removeGroup) return card;
   card.querySelector('.dl-series-remove').onclick = async () => {
     const size = rows.reduce((sum, item) => sum + (item.bytes || 0), 0);
     if (await askConfirm('Eliminare i download di questa serie?',
-      `${series.title}: ${rows.length === 1 ? '1 episodio' : rows.length + ' episodi'}, ${formatBytes(size)} liberati.`)) {
+      `${series.title} · ${downloadCount(rows)} · ${formatBytes(size)} liberati.`)) {
       removeDownloads(rows.map(item => item.id), 'Download eliminati');
     }
   };
@@ -313,7 +378,7 @@ function renderStorage(data) {
   if (![...select.options].some(option => option.value === value)) select.add(new Option(value + ' GB', value));
   if (document.activeElement !== select) select.value = value;
   const notice = !data.folderAvailable ? 'La cartella dei download non è raggiungibile. Ricollega il disco o scegli un’altra cartella.'
-    : !navigator.onLine ? 'Sei offline: puoi guardare gli episodi scaricati.'
+    : !navigator.onLine ? 'Sei offline. Puoi guardare i video scaricati.'
     : data.pausedForStreaming ? 'I download sono in pausa durante la visione in streaming.' : '';
   $('#downloads-notice').textContent = notice;
 }
@@ -322,9 +387,12 @@ function renderDownloads() {
   const data = downloads.data;
   if (!data) return;
   renderStorage(data);
-  $('#downloads-count').textContent = data.items.length
-    ? data.items.length + (data.items.length === 1 ? ' episodio' : ' episodi') : '';
-  $('#downloads-empty').classList.toggle('hidden', data.items.length > 0);
+  $('#downloads-count').textContent = downloadCount(data.items);
+  const empty = $('#downloads-empty');
+  if (window.anyCatalogItems && !data.items.length) {
+    empty.textContent = 'Nessun download. Scegli Scarica nel player dei film e delle serie compatibili o nel menu del singolo episodio Anime.';
+  }
+  empty.classList.toggle('hidden', data.items.length > 0);
   const signature = data.pausedForStreaming + '|' + data.items.map(item => `${item.id}:${downloadState(item)}`).join(',');
   const list = $('#downloads-list');
   if (signature === downloads.signature && list.children.length) {
@@ -363,12 +431,12 @@ function renderDownloads() {
 // Gruppi pronti da eliminare in un colpo: già visti, non riusciti o incompleti (la cache), tutto.
 function cleanupGroups() {
   const items = downloads.data?.items || [];
-  const watched = items.filter(item => item.status === 'done' &&
-    state.progress[item.animeKey + ':' + item.episode.number]?.completed);
+  const watched = items.filter(item => item.status === 'done' && (isCatalogDownload(item)
+    ? window.anyProgress?.get(item.series, item.episode.season, item.episode.episode)?.completed
+    : state.progress[item.animeKey + ':' + item.episode.number]?.completed));
   const partial = items.filter(item => item.status === 'error' || ((item.status === 'queued' || item.status === 'downloading') && item.bytes > 0));
   const size = rows => formatBytes(rows.reduce((sum, item) => sum + (item.bytes || 0), 0));
-  const count = rows => rows.length === 1 ? '1 episodio' : rows.length + ' episodi';
-  return { items, watched, partial, size, count };
+  return { items, watched, partial, size, count: downloadCount };
 }
 
 function openCleanupMenu(anchor) {
@@ -378,8 +446,8 @@ function openCleanupMenu(anchor) {
     return;
   }
   const actions = [
-    watched.length && ['circle-check', `Episodi già visti · ${count(watched)} · ${size(watched)}`,
-      () => removeDownloads(watched.map(item => item.id), 'Episodi già visti eliminati')],
+    watched.length && ['circle-check', `Già visti · ${count(watched)} · ${size(watched)}`,
+      () => removeDownloads(watched.map(item => item.id), 'Download già visti eliminati')],
     partial.length && ['alert-triangle', `Non riusciti o incompleti · ${size(partial)}`,
       () => removeDownloads(partial.map(item => item.id), 'Download incompleti eliminati')],
     ['trash', `Elimina tutto · ${size(items)}`, async () => {
@@ -417,8 +485,9 @@ function askConfirm(title, text) {
 
 function askMove(count, folder) {
   const dialog = $('#downloads-move-dialog');
-  $('#downloads-move-text').textContent = `Hai ${count === 1 ? 'un episodio scaricato' : count + ' episodi scaricati'} nella cartella attuale. ` +
-    `Puoi spostarli in ${folder} oppure lasciarli dove sono: restano disponibili finché la cartella è raggiungibile.`;
+  $('#downloads-move-text').textContent = count === 1
+    ? `Puoi spostare il video scaricato in ${folder} oppure lasciarlo nella cartella attuale. Resta disponibile finché la cartella è raggiungibile.`
+    : `Puoi spostare i ${count} video scaricati in ${folder} oppure lasciarli nella cartella attuale. Restano disponibili finché la cartella è raggiungibile.`;
   return new Promise(resolve => {
     const done = value => {
       dialog.removeEventListener('cancel', cancel);
@@ -441,7 +510,7 @@ function askMove(count, folder) {
 // memoria interna e chiavette o dischi USB collegati, ognuno con la sua cartella privata.
 function chooseVolume() {
   let volumes = [];
-  try { volumes = JSON.parse(window.aniMineAndroid.storageVolumes()); } catch { volumes = []; }
+  try { volumes = JSON.parse(window.anyMineAndroid.storageVolumes()); } catch { volumes = []; }
   const dialog = $('#downloads-volume-dialog');
   const list = $('#downloads-volume-list');
   list.innerHTML = volumes.map((volume, index) => `
@@ -472,7 +541,7 @@ function chooseVolume() {
 }
 
 async function chooseDownloadFolder() {
-  const folder = window.aniMineAndroid ? await chooseVolume() : await window.aniMineDesktop?.chooseDownloadFolder();
+  const folder = window.anyMineAndroid ? await chooseVolume() : await window.anyMineDesktop?.chooseDownloadFolder();
   if (!folder || folder === downloads.data?.folder) return;
   const count = downloads.data.items.filter(item => item.folder === downloads.data.folder).length;
   let move = false;
@@ -497,10 +566,10 @@ async function chooseDownloadFolder() {
 
 async function initDownloads() {
   // App Android: lo schermo resta acceso mentre il video va, così la TV non avvia lo screensaver.
-  if (window.aniMineAndroid) {
+  if (window.anyMineAndroid) {
     const video = $('#player');
-    video.addEventListener('playing', () => window.aniMineAndroid.setPlaying(true));
-    for (const name of ['pause', 'ended', 'emptied']) video.addEventListener(name, () => window.aniMineAndroid.setPlaying(false));
+    video.addEventListener('playing', () => window.anyMineAndroid.setPlaying(true));
+    for (const name of ['pause', 'ended', 'emptied']) video.addEventListener(name, () => window.anyMineAndroid.setPlaying(false));
   }
   try { downloads.caps = await api('/api/capabilities'); } catch { downloads.caps = null; }
   const enabled = downloadsEnabled();
@@ -508,7 +577,7 @@ async function initDownloads() {
   document.documentElement.classList.toggle('has-downloads', enabled);
   if (!enabled) return;
   if (onlineStreaming) startStreamingPause();
-  $('#downloads-choose').hidden = !(downloads.caps.downloads.chooseFolder && (window.aniMineDesktop || window.aniMineAndroid));
+  $('#downloads-choose').hidden = !(downloads.caps.downloads.chooseFolder && (window.anyMineDesktop || window.anyMineAndroid));
   $('#downloads-choose').onclick = chooseDownloadFolder;
   $('#downloads-clean').onclick = event => openCleanupMenu(event.currentTarget);
   $('#downloads-limit').onchange = async event => {
@@ -523,11 +592,14 @@ async function initDownloads() {
   addEventListener('offline', () => {
     if (state.view === 'downloads') renderDownloads();
     else if (downloads.data?.items.some(item => item.status === 'done' && item.available)) {
-      toast('Sei offline: trovi gli episodi scaricati in Download');
+      toast('Sei offline. Trovi i video scaricati in Download.');
     }
   });
   await refreshDownloads();
   if (!navigator.onLine && downloads.data?.items.some(item => item.status === 'done' && item.available)) openDownloads();
 }
 
-initDownloads();
+// La pagina desktop inserisce i moduli del catalogo dopo questo script.
+if (document.readyState === 'loading' && document.documentElement.classList.contains('anymine')) {
+  document.addEventListener('DOMContentLoaded', initDownloads, { once: true });
+} else initDownloads();

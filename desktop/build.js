@@ -16,7 +16,7 @@ function prepareWindows(runtime, target) {
   });
   const exe = NtExecutable.from(fs.readFileSync(path.join(runtime, 'electron.exe')), { ignoreCert: true });
   const resources = NtExecutableResource.from(exe);
-  const icon = Data.IconFile.from(fs.readFileSync(path.join(__dirname, 'AniMine.ico')));
+  const icon = Data.IconFile.from(fs.readFileSync(path.join(__dirname, 'AnyMine.ico')));
   const groups = Resource.IconGroupEntry.fromEntries(resources.entries);
   for (const { id, lang } of groups.length ? groups : [{ id: 1, lang: 1033 }]) {
     Resource.IconGroupEntry.replaceIconsForResource(resources.entries, id, lang, icon.icons.map(item => item.data));
@@ -36,7 +36,7 @@ function prepareWindows(runtime, target) {
   resources.outputResource(exe);
   fs.writeFileSync(path.join(target, productName + '.exe'), Buffer.from(exe.generate()));
   copyApp(path.join(target, 'resources', 'app'),
-    ['desktop/AniMine.ico', 'desktop/prepare-windows.ps1', 'desktop/install-windows.ps1']);
+    ['desktop/AnyMine.ico', 'desktop/prepare-windows.ps1', 'desktop/install-windows.ps1']);
 }
 
 function buildWindows(runtime) {
@@ -61,7 +61,7 @@ async function buildFromMac() {
     artifactName: 'electron', version: require('electron/package.json').version,
     platform: 'win32', arch: 'x64', checksums: require('electron/checksums.json'),
   });
-  const runtime = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'animine-win-'));
+  const runtime = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'anymine-win-'));
   try {
     execFileSync('ditto', ['-x', '-k', zip, runtime]);
     buildWindows(runtime);
