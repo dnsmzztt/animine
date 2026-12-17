@@ -26,6 +26,20 @@ function configureCatalog(read) {
   module.exports.browse = createBrowse({ read: browseRead, domains, parse });
 }
 
+// AbortSignal.any esiste da Node 20; l'app Android usa Node 18.
+function anySignal(...signals) {
+  if (typeof AbortSignal.any === 'function') return AbortSignal.any(signals);
+  const controller = new AbortController();
+  for (const signal of signals) {
+    if (signal.aborted) {
+      controller.abort(signal.reason);
+      break;
+    }
+    signal.addEventListener('abort', () => controller.abort(signal.reason), { once: true });
+  }
+  return controller.signal;
+}
+
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36';
 
@@ -69,7 +83,7 @@ function requestText(url, options = {}) {
           ...headers,
         },
         timeout: options.timeout || 25000,
-        signal: options.signal ? AbortSignal.any([options.signal, deadline]) : deadline,
+        signal: options.signal ? anySignal(options.signal, deadline) : deadline,
       },
       (res) => {
         res.on('error', reject);
