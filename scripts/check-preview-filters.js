@@ -6,7 +6,9 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const fs = require('node:fs');
 const preview = process.argv.includes('--preview');
-const publicDir = path.resolve(__dirname, '../dist', preview ? 'preview' : '', 'AnyMine.app/Contents/Resources/app/public');
+const windows = process.platform === 'win32' && !preview;
+const publicDir = path.resolve(__dirname, '../dist', preview ? 'preview' : '',
+  windows ? 'AnyMine/resources/app/public' : 'AnyMine.app/Contents/Resources/app/public');
 const widths = [1340, 1280, 1279, 1070, 1051, 1010, 901, 900, 821, 820, 740, 696, 695, 600, 481, 480, 421, 420, 390, 360];
 const mime = { '.css': 'text/css', '.svg': 'image/svg+xml', '.js': 'text/javascript', '.html': 'text/html', '.png': 'image/png' };
 if (process.platform === 'darwin') app.setActivationPolicy('prohibited');
@@ -14,6 +16,7 @@ if (process.platform === 'darwin') app.setActivationPolicy('prohibited');
 // Il primo film è secondo nella classifica mista, ma deve diventare primo nella sua sezione.
 const titles = Array.from({ length: 10 }, (_, i) => ({
   rank: i + 1, genre: 'Azione', title: 'Titolo ' + (i + 1), type: i % 2 ? 'film' : 'tv', sections: ['Top 10 titoli di oggi'],
+  detailPath: '/it/titles/' + (i + 1) + '-titolo-' + (i + 1),
 }));
 
 function fixture(pathname, source) {
@@ -127,11 +130,21 @@ function measure() {
 }
 
 app.whenReady().then(async () => {
-  assert.ok(fs.existsSync(path.join(publicDir, 'index.html')), 'Prima esegui npm run ' + (preview ? 'build:preview:mac' : 'build:mac'));
+  assert.ok(fs.existsSync(path.join(publicDir, 'index.html')), 'Prima esegui npm run ' + (windows ? 'build:windows' : preview ? 'build:preview:mac' : 'build:mac'));
   const isolated = session.fromPartition('filter-layout-test');
-  isolated.protocol.handle('https', request => {
+  const anime = new Map();
+  isolated.protocol.handle('https', async request => {
     const { hostname, pathname, searchParams } = new URL(request.url);
     if (hostname === 'preview.invalid' && pathname.startsWith('/api/')) {
+      if (pathname === '/api/watchlist' || pathname.startsWith('/api/watchlist/')) {
+        if (request.method === 'POST') {
+          const item = await request.json();
+          const key = item.source === 'unity' ? 'unity:' + item.id : 'saturn:' + item.slug;
+          anime.set(key, { ...item, key, animeId: item.id, animeSlug: item.slug });
+        }
+        if (request.method === 'DELETE') anime.delete(decodeURIComponent(pathname.split('/').pop()));
+        return Response.json({ items: [...anime.values()] });
+      }
       return Response.json(fixture(pathname, searchParams.get('source')));
     }
     const file = path.resolve(publicDir, pathname === '/' ? 'index.html' : '.' + pathname);
@@ -209,6 +222,70 @@ app.whenReady().then(async () => {
     await waitFor('#am-online .ranked [data-rank="10"]');
     assert.deepEqual(await activeSources(), both);
     console.log('Loghi, fonti per sezione e priorità TV verificati.');
+    const saved = (selector, active) => waitFor(selector + '[aria-pressed="' + active + '"] use[href="/icons.svg#heart' +
+      (active ? '-filled' : '') + '"]');
+    const banner = '#am-lead [data-spot="save"]';
+    const card = '#am-online .ranked .am-poster-item:first-child .am-heart';
+    for (const type of ['film', 'tv']) {
+      await click('#nav [data-hub="' + type + '"]');
+      await saved(banner, false);
+      await click(banner);
+      await saved(card, true);
+      await saved('#am-saved .am-heart', true);
+      await click(card);
+      await saved(banner, false);
+      await waitFor('#am-saved:empty');
+      await click('#am-lead [data-spot="open"]');
+      await waitFor('#view-catalog:not(.hidden) #am-card-play');
+      await click('#am-card-favorite');
+      await saved(banner, true);
+      await saved(card, true);
+      await click('#am-card-back');
+      await click('#am-saved .am-heart');
+      await saved(banner, false);
+      await saved(card, false);
+      await click(card);
+      await saved(banner, true);
+      await click('#am-lead [data-spot="next"]');
+      await saved(banner, false);
+      await click('#am-lead [data-spot="prev"]');
+      await saved(banner, true);
+      assert.deepEqual(await read(() => [...document.querySelectorAll('#am-saved .am-catalog-card')].map(c => c.title)),
+        [type === 'film' ? 'Titolo 2' : 'Titolo 1']);
+    }
+    await click('#nav [data-view="home"]');
+    const animeBanner = '#hero [data-spot="save"]';
+    const episode = '#latest-row .card:first-child .fav-btn';
+    await saved(animeBanner, false);
+    await click(animeBanner);
+    await saved(episode, true);
+    await saved('#anime-saved-row .fav-btn', true);
+    await click('#anime-saved-row .fav-btn');
+    await saved(animeBanner, false);
+    await saved(episode, false);
+    await click(episode);
+    await saved(animeBanner, true);
+    await click('#nav [data-hub="all"]');
+    await saved('#am-anime .am-poster-item:first-child .am-heart', true);
+    await click('[data-view="watchlist"]');
+    await waitFor('#watchlist-grid .fav-btn');
+    assert.deepEqual(await read(() => [...document.querySelectorAll('#view-watchlist .am-heading h2')]
+      .map(h => h.textContent).filter(text => ['Anime', 'Film', 'Serie TV'].includes(text))), ['Anime', 'Film', 'Serie TV']);
+    await click('#watchlist-grid .fav-btn');
+    await saved(animeBanner, false);
+    await saved(episode, false);
+    await saved('#am-anime .am-poster-item:first-child .am-heart', false);
+    await click('#nav [data-hub="tv"]');
+    await saved(banner, true);
+    await click('[data-view="watchlist"]');
+    await click('#am-favorites .am-heart');
+    await click('#am-favorites .am-heart');
+    await saved(banner, false);
+    await saved(card, false);
+    await waitFor('#am-saved:empty');
+    await click('#nav [data-hub="all"]');
+    console.log('Cuori sincronizzati fra banner, schede e preferiti di Anime, Film e Serie TV.');
+    if (process.argv.includes('--favorites')) return;
     await waitFor('.nav-tools #nav-downloads.has-activity:not([hidden])');
     if (preview) await waitFor('#am-local #am-examples .am-tile');
     else {
@@ -467,7 +544,7 @@ app.whenReady().then(async () => {
       return { title, actions, next: root.querySelector('h1').textContent,
         sameFont: ['fontFamily', 'fontSize', 'fontWeight', 'letterSpacing'].every(key => anime[key] === home[key]) };
     });
-    assert.deepEqual(hero, { title: 'Anime 1', actions: ['play', 'open'], next: 'Anime 2', sameFont: true });
+    assert.deepEqual(hero, { title: 'Anime 1', actions: ['play', 'open', 'save'], next: 'Anime 2', sameFont: true });
     // La ricerca della nuova fonte può omettere l'anno. Una volta verificata
     // la scheda, deve riconoscere anche un preferito senza percorso comune.
     await read(() => {

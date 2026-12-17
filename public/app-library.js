@@ -382,7 +382,7 @@ function updateFavoritesDot() {
     .some(([key, entry]) => !entry.ack && !episodeStarted(key, entry.ep)) || !!window.anyMine?.hasFreshEpisodes?.();
   const nav = $('[data-view="watchlist"]');
   nav.classList.toggle('has-news', pending);
-  nav.title = pending ? 'Preferiti · nuovi episodi' : '';
+  nav.title = pending ? 'Preferiti · nuovi episodi' : 'Preferiti';
 }
 
 function acknowledgeNewEpisodes() {

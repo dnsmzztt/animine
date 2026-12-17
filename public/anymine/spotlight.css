@@ -73,6 +73,11 @@
 .am-spotlight .am-actions { margin-top: 26px; }
 #main .am-spotlight .am-actions .am-primary { padding-inline: 21px 24px; }
 #main .am-spotlight .am-actions .am-save .ico { width: 22px; height: 22px; }
+#main .am-lead .am-actions .am-save[aria-pressed="true"] { color: white; background: var(--grad); }
+@media (max-width: 420px) {
+  #main .am-spotlight .am-actions { gap: 8px; }
+  #main .am-spotlight .am-actions button:not(.am-save) { padding-inline: 12px; gap: 6px; }
+}
 #main .am-spotlight button:focus-visible { outline: 2px solid #d6cbff; outline-offset: 3px; }
 .am-spotlight .as-pages {
   position: absolute; bottom: var(--as-bottom); right: var(--gutter);

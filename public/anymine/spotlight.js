@@ -5,7 +5,6 @@
   const selected = new Map();
   const labels = { film: 'Film', tv: 'Serie TV', anime: 'Anime' };
   const key = item => JSON.stringify([item.type, item.title, item.year]);
-  const plus = '<svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg>';
   const info = '<svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/></svg>';
 
   function caption(item) {
@@ -56,7 +55,7 @@
     next();
   }
 
-  function render(container, items, { category = 'all', open, play, isSaved, toggle, loading = false }) {
+  function render(container, items, { category = 'all', open, play, bindFavorite, loading = false }) {
     const list = items.filter(item => item?.title?.trim()).slice(0, 5);
     container.classList.add('am-spotlight');
     container.setAttribute('role', 'region');
@@ -78,7 +77,7 @@
       <div class="am-actions">
         ${play ? '<button type="button" class="am-primary" data-spot="play">' + icon('player-play-filled') + 'Guarda</button>' : ''}
         <button type="button" class="${play ? 'am-mark' : 'am-primary'}" data-spot="open">${info}Dettagli</button>
-        ${toggle ? '<button type="button" class="am-save" data-spot="save"></button>' : ''}
+        ${bindFavorite ? '<button type="button" class="am-save" data-spot="save"></button>' : ''}
       </div>
       ${list.length === 1 ? '' : `<div class="as-pages" role="group" aria-label="Scorri i titoli in evidenza">
         <button type="button" data-spot="prev" aria-label="Titolo precedente">${icon('chevron-left')}</button>
@@ -90,16 +89,10 @@
     const button = name => container.querySelector('[data-spot="' + name + '"]');
     const dots = container.querySelectorAll('.am-dots button');
     const save = button('save');
-    function saved(active) {
-      save.innerHTML = active ? icon('check') : plus;
-      save.title = active ? 'Rimuovi dai preferiti' : 'Aggiungi ai preferiti';
-      save.setAttribute('aria-label', save.title);
-      save.setAttribute('aria-pressed', !!active);
-    }
     function show() {
       const item = list[index];
       container.querySelector('.as-copy').innerHTML = caption(item);
-      if (save) saved(isSaved(item));
+      if (save) bindFavorite(save, item);
       artwork(container, item);
       dots.forEach((dot, i) => dot.setAttribute('aria-pressed', i === index));
     }
@@ -110,7 +103,6 @@
     }
     button('open').onclick = () => open(list[index]);
     if (play) button('play').onclick = () => play(list[index]);
-    if (save) save.onclick = () => saved(toggle(list[index]));
     if (dots.length) {
       button('prev').onclick = () => move(index - 1);
       button('next').onclick = () => move(index + 1);

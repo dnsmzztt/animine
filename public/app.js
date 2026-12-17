@@ -187,6 +187,25 @@ function favoriteLabel(faved) {
   return icon(faved ? 'heart-filled' : 'heart') + (faved ? 'Nei preferiti' : 'Preferiti');
 }
 
+function reflectFavorite(button, active) {
+  button.setAttribute('aria-pressed', String(active));
+  button.title = active ? 'Rimuovi dai preferiti' : 'Aggiungi ai preferiti';
+  button.innerHTML = icon(active ? 'heart-filled' : 'heart');
+  button.classList.toggle('faved', active);
+}
+
+function bindAnimeFavorite(button, item) {
+  const key = seriesKey(item);
+  button.dataset.favKey = key;
+  button.setAttribute('aria-label', 'Preferiti · ' + item.title);
+  reflectFavorite(button, state.watchlist.some(w => w.key === key));
+  button.onclick = async event => {
+    event.stopPropagation();
+    try { await toggleFav(item); }
+    catch { toast('Modifica dei preferiti non riuscita'); }
+  };
+}
+
 function sourceName(source) {
   return source === 'saturn' ? 'AnimeSaturn' : 'AnimeUnity';
 }
@@ -246,8 +265,6 @@ function loadVisibleCardFacts(card, item) {
 function animeCard(it) {
   const card = document.createElement('div');
   card.className = 'card series-card';
-  const favKey = seriesKey(it);
-  const faved = state.watchlist.some((w) => w.key === favKey);
   const score = it.score ? `<span class="badge score">${icon('star-filled')}${it.score.toFixed(1)}</span>` : '';
   card.innerHTML = `
     <div class="poster-wrap">
@@ -256,15 +273,11 @@ function animeCard(it) {
         <div class="card-badges"><span class="badge ${it.source}">${sourceName(it.source).toUpperCase()}</span><span class="edition-badges">${editionBadges(it)}</span></div>
         ${score}
       </div>
-      <button class="fav-btn ${faved ? 'faved' : ''}" data-fav-key="${esc(favKey)}" aria-label="Preferiti · ${esc(it.title)}" aria-pressed="${faved}" title="Preferiti">${icon(faved ? 'heart-filled' : 'heart')}</button>
+      <button type="button" class="fav-btn"></button>
     </div>
     ${cardCaption(it.title, seriesCounts(it), it.year)}`;
   if (!Number(it.episodes) || !it.editions?.length) loadVisibleCardFacts(card, it);
-  card.querySelector('.fav-btn').addEventListener('click', async (e) => {
-    e.stopPropagation();
-    try { await toggleFav(it); }
-    catch { toast('Modifica dei preferiti non riuscita'); }
-  });
+  bindAnimeFavorite(card.querySelector('.fav-btn'), it);
   cardAction(card, it.title, () => openDetail(it));
   return card;
 }
@@ -286,11 +299,21 @@ function episodeCard(it, playOnOpen = true) {
   updateEpisodeProgress(card);
   if (it.source === 'saturn' && !it.editions?.length && it.animeSlug) loadVisibleCardFacts(card, it);
   const label = [it.title, 'Episodio ' + it.episodeNumber, ...(it.editions || []).map(key => editionLabels[key])].filter(Boolean).join(' · ');
-  cardAction(card, label, () => {
-    openDetail({ source: it.source, id: it.animeId, slug: it.animeSlug, title: it.title,
-      poster: it.poster, editions: it.editions, preferredEdition: it.editions?.[0] }, playOnOpen ? it.episodeNumber : null);
-  });
+  const series = episodeSeries(it);
+  if (window.anyMine) {
+    const heart = document.createElement('button');
+    heart.type = 'button';
+    heart.className = 'fav-btn';
+    bindAnimeFavorite(heart, series);
+    card.querySelector('.poster-wrap').append(heart);
+  }
+  cardAction(card, label, () => openDetail(series, playOnOpen ? it.episodeNumber : null));
   return card;
+}
+
+function episodeSeries(it) {
+  return { source: it.source, id: it.animeId, slug: it.animeSlug, title: it.title,
+    poster: it.poster, editions: it.editions, preferredEdition: it.editions?.[0] };
 }
 
 function progressKeyFor(it) {
@@ -372,6 +395,7 @@ function catalogMessage(container, message, retry) {
 async function loadWatchlist() {
   const d = await api('/api/watchlist');
   state.watchlist = d.items || [];
+  refreshAnimeFavorites();
 }
 
 // Ogni risposta contiene l'intera lista: applica le modifiche nell'ordine dei clic.
@@ -419,17 +443,29 @@ async function updateFavorite(it, key) {
       (replacement?.querySelector('.card-open') || $('[data-view="watchlist"]')).focus();
     }
   }
-  const faved = state.watchlist.some(w => w.key === key);
+  refreshAnimeFavorites(key);
+}
+
+function refreshAnimeFavorites(key) {
+  const saved = new Set(state.watchlist.map(w => w.key));
   for (const button of $$('[data-fav-key]')) {
-    if (button.dataset.favKey !== key) continue;
-    button.classList.toggle('faved', faved);
-    button.setAttribute('aria-pressed', faved);
-    button.innerHTML = icon(faved ? 'heart-filled' : 'heart');
+    if (!key || button.dataset.favKey === key) reflectFavorite(button, saved.has(button.dataset.favKey));
   }
-  if (state.view === 'detail' && seriesKey(state.detail.item) === key && $('#detail-fav')) {
+  if (state.view === 'detail' && $('#detail-fav')) {
+    const faved = saved.has(seriesKey(state.detail.item));
     $('#detail-fav').setAttribute('aria-pressed', faved);
     $('#detail-fav').innerHTML = favoriteLabel(faved);
   }
+  window.anyMine?.animeFavorites?.();
+}
+
+function watchlistCard(w) {
+  const card = animeCard({
+    source: w.source, id: w.animeId, slug: w.animeSlug, title: w.title,
+    poster: w.poster, year: w.year, editions: w.editions,
+  });
+  markNewEpisode(card, w.key);
+  return card;
 }
 
 function renderWatchlist() {
@@ -437,20 +473,7 @@ function renderWatchlist() {
   grid.innerHTML = '';
   $('#watchlist-count').textContent = state.watchlist.length + (state.watchlist.length === 1 ? ' titolo' : ' titoli');
   $('#watchlist-empty').classList.toggle('hidden', state.watchlist.length > 0);
-  for (const w of state.watchlist) {
-    const it = {
-      source: w.source,
-      id: w.animeId,
-      slug: w.animeSlug,
-      title: w.title,
-      poster: w.poster,
-      year: w.year,
-      editions: w.editions,
-    };
-    const card = animeCard(it);
-    markNewEpisode(card, w.key);
-    grid.appendChild(card);
-  }
+  for (const w of state.watchlist) grid.appendChild(watchlistCard(w));
   window.anyMine?.favorites();
 }
 

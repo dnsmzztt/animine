@@ -1,6 +1,6 @@
 'use strict';
 
-/* global $, api, esc, icon, state, renderWatchlist, renderHistory, favoriteLabel, showView, scrollContainer, liveSearch, toast */
+/* global $, api, esc, icon, state, renderWatchlist, renderHistory, favoriteLabel, reflectFavorite, showView, scrollContainer, liveSearch, toast */
 (() => {
   const { sources, labels, valid, restoreItem, identity, lookupTitle, sameTitle, merge, combine } = window.anyCatalogItems;
   const catalog = new Map();
@@ -221,18 +221,7 @@
     const favorite = document.createElement('button');
     favorite.type = 'button';
     favorite.className = 'am-heart';
-    favorite.dataset.catalogFavorite = identity(item);
-    favoriteItems.set(favorite, item);
-    favorite.setAttribute('aria-label', 'Preferiti · ' + item.title);
-    reflectFavorite(favorite, isSaved(item));
-    favorite.onclick = () => {
-      const index = state.view === 'watchlist' ? [...wrapper.parentElement.children].indexOf(wrapper) : -1;
-      toggle(item);
-      if (index >= 0) {
-        const cards = document.querySelectorAll('#am-favorites .am-catalog-card');
-        (cards[Math.min(index, cards.length - 1)] || $('[data-view="watchlist"]')).focus({ preventScroll: true });
-      }
-    };
+    bindFavorite(favorite, item);
     wrapper.append(button, favorite);
     if (state.view === 'watchlist') {
       const fresh = window.anyEpisodeNews?.fresh(item);
@@ -286,16 +275,27 @@
 
   const isSaved = item => saved.some(s => sameTitle(s, item));
 
-  function reflectFavorite(button, active) {
-    button.setAttribute('aria-pressed', String(active));
-    button.title = active ? 'Rimuovi dai preferiti' : 'Aggiungi ai preferiti';
-    button.innerHTML = icon(active ? 'heart-filled' : 'heart');
+  function bindFavorite(button, item) {
+    button.dataset.catalogFavorite = identity(item);
+    favoriteItems.set(button, item);
+    button.setAttribute('aria-label', 'Preferiti · ' + item.title);
+    reflectFavorite(button, isSaved(item));
+    button.onclick = () => {
+      const list = button.closest('#am-favorites, #am-saved');
+      const index = list ? [...list.querySelectorAll('.am-heart')].indexOf(button) : -1;
+      toggle(item);
+      if (index >= 0 && !button.isConnected) {
+        const cards = list.querySelectorAll('.am-catalog-card');
+        (cards[Math.min(index, cards.length - 1)] || $('[data-view="watchlist"]')).focus({ preventScroll: true });
+      }
+    };
   }
 
   function refreshFavorites() {
     for (const button of document.querySelectorAll('[data-catalog-favorite]')) {
       reflectFavorite(button, isSaved(favoriteItems.get(button)));
     }
+    detail?.updateFavorite?.();
     document.dispatchEvent(new CustomEvent('anymine:favorites-changed'));
     if (state.view === 'watchlist') renderWatchlist();
   }
@@ -453,11 +453,9 @@
       favorite.title = active ? 'Rimuovi dai preferiti' : 'Aggiungi ai preferiti';
       favorite.innerHTML = favoriteLabel(active);
     }
+    page.updateFavorite = update;
     update();
-    favorite.onclick = () => {
-      toggle(item);
-      update();
-    };
+    favorite.onclick = () => toggle(item);
     showView('catalog');
     backButton.focus({ preventScroll: true });
     window.anyOnline.prepare(root, item, requested, metadata => {
@@ -593,6 +591,6 @@
     if (state.view === 'history') renderHistory();
   });
 
-  window.anyCatalog = { imageUrl, missingImage, sourceBadges, overlay, providerOrder, refresh, entries, browse, search, card, shelf, favorites, exportData, importData, isSaved, toggle, open,
+  window.anyCatalog = { imageUrl, missingImage, sourceBadges, overlay, providerOrder, refresh, entries, browse, search, card, shelf, favorites, exportData, importData, isSaved, toggle, bindFavorite, open,
     back, currentType: () => detail?.item.type, returning: () => returning, loaded: (type, source) => providerOrder(type, source ? [source] : undefined).some(id => catalog.has(id)) };
 })();

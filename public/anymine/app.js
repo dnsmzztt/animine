@@ -2,7 +2,7 @@
 
 /* global $, $$, icon, esc, init, showView, state, loadHome, openDetail, openHistory, renderHistory,
    renderWatchlist, scrollContainer, seriesInfoFor, resumeEntries, toast, sourceName, homeRequest, editionLabels, seriesCounts, resumeTools, animeResumeTools,
-   refreshProgressViews, showMenu, updateFavoritesDot */
+   refreshProgressViews, showMenu, updateFavoritesDot, bindAnimeFavorite, reflectFavorite, episodeSeries, watchlistCard, updateRowControls */
 
 (() => {
   // La libreria dimostrativa è inclusa solo nella build di anteprima.
@@ -10,14 +10,6 @@
   const catalog = window.anyCatalog;
   const onlineProgress = window.anyProgress;
   const labels = { all: 'Home', anime: 'Anime', film: 'Film', tv: 'Serie TV' };
-  const paths = {
-    plus: '<path d="M5 12h14M12 5v14"/>',
-    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/>',
-    bookmark: '<path d="M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4z"/>',
-  };
-  const symbol = name => paths[name]
-    ? `<svg class="ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-        stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8">${paths[name]}</svg>` : icon(name);
   let category = 'all';
   let resetSelection = false;
   let detail;
@@ -31,10 +23,10 @@
     $('#top-row').previousElementSibling.append(top);
     top.textContent = 'Vedi tutti';
     top.setAttribute('aria-label', 'Vedi tutta la classifica anime');
-    for (const [view, name, glyph] of [['watchlist', 'Preferiti', 'bookmark'], ['history', 'Cronologia', 'history'],
+    for (const [view, name, glyph] of [['watchlist', 'Preferiti', 'heart'], ['history', 'Cronologia', 'history'],
       ['downloads', 'Download', 'cloud-download']]) {
       const button = $('[data-view="' + view + '"]');
-      button.innerHTML = symbol(glyph);
+      button.innerHTML = icon(glyph);
       button.title = name;
       button.setAttribute('aria-label', name);
       $('#source-open').before(button);
@@ -72,6 +64,7 @@
         <div id="am-shelves">
           <div id="am-browse"></div>
           <div id="am-personal"></div>
+          <div id="am-saved"></div>
           <div id="am-online"></div>
           <div id="am-anime"></div>
         </div>
@@ -88,10 +81,16 @@
       });
     }
     $('#history-query').placeholder = 'Cerca un titolo';
-    $('#watchlist-empty').textContent = 'Aggiungi un titolo ai preferiti dalla sua scheda.';
+    $('#watchlist-empty').textContent = 'Premi il cuore su un anime, un film o una serie TV per ritrovarli qui.';
     $('#releases-back').innerHTML = icon('arrow-left') + 'Anime';
     $('#releases-back').setAttribute('aria-label', 'Torna ad Anime');
-    $('#watchlist-grid').before(section('am-favorites'));
+    $('#resume-section').insertAdjacentHTML('afterend', `
+      <section id="anime-saved" class="section hidden">
+        <div class="section-head"><h2>Preferiti</h2></div>
+        <div id="anime-saved-row" class="row"></div>
+      </section>`);
+    $('#watchlist-grid').insertAdjacentHTML('beforebegin', '<div id="am-anime-heading" class="am-heading hidden"><h2>Anime</h2></div>');
+    $('#watchlist-grid').after(section('am-favorites'));
     $('#results-grid').before(section('am-results'));
     const refreshProgress = () => {
       if (state.view === 'discover') personalShelf();
@@ -180,9 +179,7 @@
     const button = parent.querySelector('.am-save');
     function update() {
       const saved = library.isFavorite(item.id);
-      button.innerHTML = symbol(saved ? 'check' : 'plus');
-      button.setAttribute('aria-pressed', saved);
-      button.title = saved ? 'Rimuovi dai preferiti' : 'Aggiungi ai preferiti';
+      reflectFavorite(button, saved);
       button.setAttribute('aria-label', button.title);
     }
     update();
@@ -255,6 +252,16 @@
       </span><strong>${esc(item.title)}</strong><small>${esc(caption)}</small>`;
     button.onclick = action || (() => openSample(item, number));
     if (entry.animeKey || entry.kind === 'online') return progressTile(button, entry);
+    if (live) {
+      const wrapper = document.createElement('div');
+      wrapper.className = 'am-poster-item';
+      const heart = document.createElement('button');
+      heart.type = 'button';
+      heart.className = 'am-heart';
+      bindAnimeFavorite(heart, item);
+      wrapper.append(button, heart);
+      return wrapper;
+    }
     return button;
   }
 
@@ -355,8 +362,7 @@
       if (!entry.title || seen.has(entry.title)) continue;
       seen.add(entry.title);
       const episode = entry.episodeNumber != null;
-      const item = episode ? { source: data.source, id: entry.animeId, slug: entry.animeSlug, title: entry.title,
-        preferredEdition: entry.editions?.[0], poster: entry.poster } : entry;
+      const item = episode ? episodeSeries({ ...entry, source: data.source }) : entry;
       const facts = [episode ? 'Episodio ' + entry.episodeNumber : seriesCounts(entry),
         ...(entry.editions || []).map(key => editionLabels[key]), entry.runtime && Math.round(entry.runtime / 60) + ' min'];
       picks.push({ ...item, type: 'anime', backdrop: entry.banner, genre: facts.filter(Boolean).join(' · '),
@@ -365,14 +371,14 @@
     }
     window.anySpotlight.render($('#hero'), picks, {
       category: 'anime-' + data.source,
+      bindFavorite: (button, pick) => bindAnimeFavorite(button, pick.item),
       open: pick => openDetail(pick.item),
       play: picks[0]?.episode != null ? pick => openDetail(pick.item, pick.episode) : undefined,
     });
     recent = (data.latestEpisodes || []).map(ep => {
-      const item = { source: data.source, id: ep.animeId, slug: ep.animeSlug, title: ep.title,
-        preferredEdition: ep.editions?.[0], poster: ep.banner || ep.poster };
+      const item = { ...episodeSeries({ ...ep, source: data.source }), backdrop: ep.banner };
       return { item, live: true, subtitle: 'Ep. ' + ep.episodeNumber,
-        action: () => openDetail({ ...item, poster: ep.poster }, ep.episodeNumber) };
+        action: () => openDetail(item, ep.episodeNumber) };
     });
     if (state.view === 'discover' && category === 'all') shelves();
   }
@@ -461,6 +467,20 @@
     }
   }
 
+  function animeFavorites() {
+    const row = $('#anime-saved-row');
+    const index = [...row.children].indexOf(document.activeElement.closest('.card'));
+    const left = row.scrollLeft;
+    $('#anime-saved').classList.toggle('hidden', !state.watchlist.length);
+    row.replaceChildren(...state.watchlist.map(watchlistCard));
+    row.scrollLeft = left;
+    updateRowControls(row);
+    if (index >= 0) {
+      const next = row.children[Math.min(index, row.children.length - 1)];
+      (next?.querySelector('.card-open') || $('#hero .am-save') || $('[data-view="home"]')).focus({ preventScroll: true });
+    }
+  }
+
   function favorites() {
     const items = library?.favorites() || [];
     const online = catalog.favorites();
@@ -469,7 +489,11 @@
     $('#watchlist-empty').classList.toggle('hidden', total > 0);
     const box = $('#am-favorites');
     box.replaceChildren();
-    if (online.length) box.append(catalog.shelf('Film e serie TV', online));
+    $('#am-anime-heading').classList.toggle('hidden', !state.watchlist.length);
+    for (const type of ['film', 'tv']) {
+      const group = online.filter(item => item.type === type);
+      if (group.length) box.append(catalog.shelf(labels[type], group));
+    }
     if (items.length) box.append(shelf('In anteprima', items.map(item => ({ item }))));
   }
 
@@ -525,7 +549,7 @@
 
   window.anyMine = { onView, backToHome, editProgress, refreshResume: personalShelf,
     hasFreshEpisodes: window.anyEpisodeNews.pending, acknowledgeFresh: window.anyEpisodeNews.acknowledge,
-    favorites, history, animeLoading, animeLoaded, libraryLoaded, ...window.anySearch };
+    favorites, history, animeLoading, animeLoaded, animeFavorites, libraryLoaded, ...window.anySearch };
   setup();
   window.anyEpisodeNews.start();
   $('#gq').maxLength = 120;

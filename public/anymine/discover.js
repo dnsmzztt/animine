@@ -19,7 +19,7 @@
   };
   let generation = 0;
 
-  function row(title, items, format = '') {
+  function row(title, items, format = '', expanded = false) {
     const section = document.createElement('section');
     section.className = 'am-shelf am-catalog am-strip ' + format;
     section.innerHTML = `<div class="am-heading"><h2>${esc(title)}</h2>
@@ -46,13 +46,15 @@
     }
     prev.onclick = () => list.scrollBy({ left: -list.clientWidth, behavior: 'smooth' });
     next.onclick = () => list.scrollBy({ left: list.clientWidth, behavior: 'smooth' });
-    expand.onclick = () => {
-      const visible = section.classList.toggle('expanded');
+    function setExpanded(visible) {
+      section.classList.toggle('expanded', visible);
       expand.textContent = visible ? 'Riduci' : 'Vedi tutti';
       expand.setAttribute('aria-expanded', visible);
       list.scrollLeft = 0;
       update();
-    };
+    }
+    expand.onclick = () => setExpanded(!section.classList.contains('expanded'));
+    if (expanded) setExpanded(true);
     list.onscroll = update;
     resize.observe(list);
     list.updateControls = update;
@@ -62,6 +64,22 @@
   const resize = new ResizeObserver(changes => {
     for (const { target } of changes) target.updateControls?.();
   });
+
+  function favoriteShelf() {
+    const box = $('#am-saved');
+    const list = box.firstElementChild?.lastElementChild;
+    const left = list?.scrollLeft || 0;
+    const expanded = box.firstElementChild?.classList.contains('expanded');
+    if (list) resize.unobserve(list);
+    box.replaceChildren();
+    if (filter !== 'home' || category === 'all') return;
+    const items = catalog.favorites().filter(item => item.type === category &&
+      (!source || item.source === source || item.sources?.includes(source) || item.detailPaths?.[source]));
+    if (!items.length) return;
+    const section = row('Preferiti', items, '', expanded);
+    box.append(section);
+    section.lastElementChild.scrollLeft = left;
+  }
 
   function spotlight(items) {
     const candidates = items.filter(item => item.backdrop || item.poster);
@@ -80,8 +98,8 @@
       add(item);
     }
     window.anySpotlight.render($('#am-lead'), picks, {
-      category: category + source, open: item => catalog.open(item, undefined, undefined, source), isSaved: catalog.isSaved,
-      toggle: catalog.toggle, loading: !catalog.loaded(category, source),
+      category: category + source, open: item => catalog.open(item, undefined, undefined, source),
+      bindFavorite: catalog.bindFavorite, loading: !catalog.loaded(category, source),
     });
   }
 
@@ -255,6 +273,7 @@
     online.replaceChildren();
     anime.hidden = !!source || filter !== 'home' || category !== 'all';
     $('#am-personal').hidden = filter !== 'home';
+    favoriteShelf();
     if (filter === 'home') window.anyMine?.refreshResume?.();
     const samples = $('#am-local');
     if (samples) samples.hidden = !!source || filter !== 'home';
@@ -270,12 +289,14 @@
   function start(type, reset) {
     category = type;
     if (reset) {
+      $('#am-saved').replaceChildren();
       source = '';
       filter = 'home';
     }
     render();
   }
 
+  document.addEventListener('anymine:favorites-changed', favoriteShelf);
   document.addEventListener('anymine:playback-preference', () => {
     if (state.view === 'discover') render();
     else {

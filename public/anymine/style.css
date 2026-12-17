@@ -36,6 +36,9 @@ body { font-family: -apple-system, BlinkMacSystemFont, Inter, "Segoe UI", sans-s
 }
 #topbar .nav-tools button:hover { background: #ffffff24; }
 #topbar .nav-tools button.active { color: var(--key); background: #ab99ff26; box-shadow: none; }
+#am-anime-heading { padding-top: 20px; }
+#view-watchlist .am-heading h2 { font-size: clamp(17px, 1.8vw, 21px); color: var(--tint); }
+#watchlist-grid:empty { display: none; }
 body:not(.watching) #main { padding-inline: var(--gutter); }
 .am-landing #main { margin-top: calc(-1 * var(--header-height)); padding: 0 !important; }
 #view-sample button:not(.back-btn), #view-discover button, #hero button, .am-shelf button {
@@ -266,7 +269,7 @@ body:not(.watching) #main { padding-inline: var(--gutter); }
 }
 
 .am-poster-item { min-width: 0; position: relative; scroll-snap-align: start; }
-#main .am-poster-item .am-catalog-card { width: 100%; }
+#main .am-poster-item :is(.am-catalog-card, .am-tile) { width: 100%; }
 #main .am-poster-item .am-heart {
   position: absolute; top: 8px; right: 8px; display: grid; place-items: center;
   width: 32px; height: 32px; border-radius: 50%; color: #fff; background: #0b0d19df;
