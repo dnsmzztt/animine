@@ -180,15 +180,19 @@ test('la pulizia asincrona rimuove solo le copie di aggiornamento vecchie', asyn
   make('.anymine-update-New123', 5);
   make('.anymine-update-toolong1', 120);
   make('Downloads', 120);
-  fs.symlinkSync(path.join(root, 'Downloads'), path.join(root, '.anymine-update-Link12'));
   const link = path.join(root, '.anymine-update-Link12');
+  // Una junction su Windows permette di provare il collegamento senza privilegi da sviluppatore.
+  fs.symlinkSync(path.join(root, 'Downloads'), link, process.platform === 'win32' ? 'junction' : 'dir');
   const time = new Date(now - 120 * 60000);
   fs.lutimesSync(link, time, time);
+  assert.ok(fs.lstatSync(link).isSymbolicLink());
   const before = fs.readdirSync(root);
   const pending = cleanupStages(executable, now);
   assert.equal(typeof pending.then, 'function');
   assert.deepEqual(fs.readdirSync(root), before);
   await pending;
+  assert.ok(fs.lstatSync(link).isSymbolicLink());
+  assert.deepEqual(fs.readdirSync(path.join(root, 'Downloads')), ['previous']);
   assert.deepEqual(fs.readdirSync(root).sort(),
     ['.other-update-Old123', '.anymine-update-Link12', '.anymine-update-New123',
       '.anymine-update-toolong1', 'Downloads', path.basename(dir)].sort());
