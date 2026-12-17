@@ -1,5 +1,18 @@
 'use strict';
 
+// Lettere, cifre e segni diacritici di qualsiasi alfabeto. Il Node dell'app Android è compilato
+// senza i dati Unicode e rifiuta \p{...}: lì vale ogni carattere alfanumerico oltre l'ASCII.
+const WORD_CHARS = (() => {
+  try {
+    new RegExp('\\p{L}', 'u');
+    return '\\p{L}\\p{N}\\p{M}';
+  } catch {
+    return '0-9A-Za-z\\u00AA\\u00B5\\u00BA\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u{10FFFF}';
+  }
+})();
+const UPLOAD_PATH = new RegExp(`^/wp-content/uploads/\\d{4}/\\d{2}/[${WORD_CHARS}._ –—-]+\\.(?:jpe?g|png|webp|avif)$`, 'iu');
+const SLUG = new RegExp(`^[${WORD_CHARS}_-]+$`, 'u');
+
 // La pagina non arriva mai al renderer. Conserviamo solo il testo delle schede
 // riconosciute e URL di immagini su host previsti, senza query o credenziali.
 function attributes(tag) {
@@ -27,7 +40,7 @@ function posterURL(value, origin) {
     if (url.protocol !== 'https:' || url.username || url.password || url.port || url.search || url.hash) return;
     const host = new URL(origin).hostname.replace(/^www\./, '');
     if (url.origin === origin && wordPressEuro(origin) &&
-        /^\/wp-content\/uploads\/\d{4}\/\d{2}\/[\p{L}\p{N}\p{M}._ –—-]+\.(?:jpe?g|png|webp|avif)$/iu.test(decodeURIComponent(url.pathname))) {
+        UPLOAD_PATH.test(decodeURIComponent(url.pathname))) {
       return url.href;
     }
     if (url.hostname === 'cdn.' + host) {
@@ -84,7 +97,7 @@ function wordPressEuro(origin) {
 
 function validSlug(slug) {
   if (typeof slug !== 'string' || !slug || slug.length > 300) return false;
-  try { return /^[\p{L}\p{N}\p{M}_-]+$/u.test(decodeURIComponent(slug)); }
+  try { return SLUG.test(decodeURIComponent(slug)); }
   catch { return false; }
 }
 

@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Aggiornamenti: Android chiede sempre conferma prima di installare la nuova versione. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- Stessa app per telefoni, tablet e Google TV: né touch né telecomando sono obbligatori. -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
@@ -40,5 +42,13 @@
             android:name=".DownloadService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <receiver
+            android:name=".Updater$ResultReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="it.anymine.app.UPDATE_RESULT" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

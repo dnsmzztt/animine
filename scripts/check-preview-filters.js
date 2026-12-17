@@ -133,7 +133,7 @@ app.whenReady().then(async () => {
     const body = pathname === '/anymine/online.js'
       ? '(' + installViewer + ')();\n' + fs.readFileSync(file, 'utf8') : pathname === '/app-updates.js' && !preview
       ? `window.anyMineUpdates = {
-          status: async () => ({ phase: 'available', current: '0.7.0', version: '0.7.1' }),
+          status: async () => ({ phase: 'available', current: '0.7.1', version: '1.0.0' }),
           onStatus: () => () => {}
         };\n` + fs.readFileSync(file, 'utf8') : fs.readFileSync(file);
     return new Response(body, { headers: { 'Content-Type': type + ';charset=utf-8' } });
@@ -162,7 +162,7 @@ app.whenReady().then(async () => {
         document.querySelector('#am-local, #am-examples, #view-sample, #am-personal .am-tile'))), false);
       await click('#update-open');
       await waitFor('#update-dialog[open] #update-action:not([hidden])');
-      assert.match(await read(() => document.getElementById('update-status').textContent), /0\.7\.1/);
+      assert.match(await read(() => document.getElementById('update-status').textContent), /1\.0\.0/);
       await click('#update-close');
     }
     const detailReady = '#view-catalog:not(.hidden) #am-card-play';

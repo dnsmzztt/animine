@@ -22,9 +22,13 @@ Per eliminare anche il punto di ripresa, usa la **×** nella **Cronologia** del 
 
 La cronologia, le statistiche degli ultimi sette giorni e il backup dei preferiti e dei progressi includono le tre sezioni. Restano leggibili anche i backup precedenti. Per le serie TV preferite AnyMine controlla ogni 30 minuti se il catalogo ha pubblicato nuove puntate. Il primo controllo serve come riferimento e non invia notifiche per gli episodi già disponibili.
 
-## Passaggio ad AnyMine 0.7.1
+## Passaggio ad AnyMine 1.0.0
 
-Se usi AnyMine 0.7.0 su Mac o una versione desktop anteriore alla 0.7.0, chiudi l’app e installa una volta [lo ZIP di AnyMine per il tuo sistema](https://github.com/dnsmzztt/anymine/releases/latest). Su Mac è cambiato l’identificativo del pacchetto. Da Windows 0.7.0 puoi usare il pulsante Aggiornamenti. Al primo avvio AnyMine importa nel nuovo profilo la libreria e le preferenze esistenti e sposta i download interni. I volumi esterni vengono riconosciuti quando li ricolleghi. Il profilo di prova AnyMine Preview resta separato.
+- **Mac con AnyMine 0.7.0 o 0.7.1**. Le versioni pubbliche verificano il vecchio identificativo e non possono installare la 1.0.0 dal pulsante. Chiudi l’app, scarica una volta lo [ZIP per il tuo Mac](https://github.com/dnsmzztt/anymine/releases/tag/v1.0.0) e sostituisci `AnyMine.app`. Dalla 1.0.0 puoi usare di nuovo il pulsante Aggiornamenti.
+- **Windows con AnyMine 0.7.0 o 0.7.1**. Apri **Aggiornamenti di AnyMine**, poi **Scarica** e **Installa e riavvia**.
+- **Versioni desktop precedenti alla 0.7.0**. Scarica una volta lo ZIP per il tuo sistema.
+
+Al primo avvio AnyMine importa nel nuovo profilo la libreria e le preferenze esistenti e sposta i download interni. I volumi esterni vengono riconosciuti quando li ricolleghi. Il profilo di prova AnyMine Preview resta separato.
 
 ## Desktop macOS
 
@@ -99,7 +103,9 @@ Allega i tre archivi alla stessa release di `dnsmzztt/anymine` e pubblicala come
 
 ## Android e Google TV
 
-Il codice Android usa il nuovo identificativo `it.anymine.app`. Il prossimo APK si installerà come app separata anche con la stessa firma. Tieni installata la [versione 0.6.1](https://github.com/dnsmzztt/anymine/releases/tag/v0.6.1) se vuoi conservare i suoi dati e i video offline. Android impedisce alla nuova app di leggere il profilo privato della precedente.
+La versione disponibile per Android e Google TV è [AnyMine 0.7.1](https://github.com/dnsmzztt/anymine/releases/tag/v0.7.1). La release 1.0.0 riguarda macOS e Windows. Finché manca l’APK della versione più recente, l’app Android può segnalare che l’aggiornamento non è ancora disponibile.
+
+I sorgenti Android usano il nuovo identificativo `it.anymine.app`. Un APK con questo identificativo si installerà come app separata anche con la stessa firma. Tieni installata la 0.7.1 per conservare i suoi dati e i video offline. Android impedisce alla nuova app di leggere il profilo privato della precedente.
 
 AnyMine per Android 7 o successivo include la sezione Anime e usa [Node per Android](https://github.com/nodejs-mobile/nodejs-mobile). Il server locale ascolta su `127.0.0.1` e richiede una chiave generata a ogni avvio. Per installare la nuova build su Google TV o Android TV puoi usare `adb install -r app-release.apk`. Il telecomando gestisce la navigazione e la riproduzione.
 
