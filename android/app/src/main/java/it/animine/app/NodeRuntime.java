@@ -41,6 +41,9 @@ public final class NodeRuntime {
     private NodeRuntime(Context context, String token) {
         this.portFile = new File(context.getFilesDir(), "node-port");
         this.token = token;
+        // Il file della porta lasciato dall'avvio precedente va tolto prima che qualcuno lo legga:
+        // altrimenti l'app aspetterebbe sulla porta vecchia e potrebbe mandare la chiave a un altro programma.
+        portFile.delete();
     }
 
     public static synchronized NodeRuntime get(Context context) {
@@ -132,7 +135,6 @@ public final class NodeRuntime {
                 data.mkdirs();
                 // Configurazione in un file privato che Node legge e cancella subito.
                 JSONObject config = new JSONObject();
-                portFile.delete();
                 config.put("portFile", portFile.getAbsolutePath());
                 config.put("token", token);
                 config.put("dataDir", data.getAbsolutePath());

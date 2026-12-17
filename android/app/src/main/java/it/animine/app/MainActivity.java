@@ -46,6 +46,21 @@ public class MainActivity extends Activity {
         web.setBackgroundColor(Color.parseColor("#0b0d14"));
         root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(root);
+        // Da Android 15 l'app si disegna sotto barra di stato e barra dei gesti: i margini tengono
+        // l'interfaccia fra le due (e fuori dal foro della fotocamera). Video a schermo intero e TV: nessun margine.
+        root.setOnApplyWindowInsetsListener((view, insets) -> {
+            if (fullscreen != null || isTv()) {
+                view.setPadding(0, 0, 0, 0);
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars()
+                    | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            } else {
+                view.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
+                    insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
+            }
+            return insets;
+        });
         if (isTv()) hideSystemBars();
 
         // Ispezione della pagina solo nelle build di prova, mai nell'APK di rilascio.
@@ -63,10 +78,16 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new Client());
         web.setWebChromeClient(new Chrome());
         web.loadDataWithBaseURL(null, page("Avvio di AniMine…"), "text/html", "UTF-8", null);
+        // Android 13+: il tasto e il gesto Indietro arrivano qui (onBackPressed non viene più chiamato
+        // nelle versioni recenti); la pagina decide se tornare indietro di un passo o uscire.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::handleBack);
+        }
 
         NodeRuntime node = NodeRuntime.get(this);
         new Thread(() -> {
-            boolean ready = node.waitUntilReady(60000);
+            boolean ready = node.waitUntilReady(180000);
             runOnUiThread(() -> {
                 if (isFinishing()) return;
                 if (ready) web.loadUrl(node.baseUrl() + "/__start?t=" + node.token);
@@ -116,6 +137,10 @@ public class MainActivity extends Activity {
     @SuppressWarnings("deprecation")
     @Override
     public void onBackPressed() {
+        handleBack();
+    }
+
+    private void handleBack() {
         if (fullscreen != null) {
             fullscreenCallback.onCustomViewHidden();
             return;
@@ -186,6 +211,7 @@ public class MainActivity extends Activity {
             web.setVisibility(View.GONE);
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             hideSystemBars();
+            root.requestApplyInsets();
         }
 
         @Override
@@ -197,6 +223,7 @@ public class MainActivity extends Activity {
             web.setVisibility(View.VISIBLE);
             getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             showSystemBars();
+            root.requestApplyInsets();
         }
     }
 
