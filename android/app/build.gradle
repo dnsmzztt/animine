@@ -1,0 +1,119 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Versione unica per tutte le build: quella di package.json (es. 0.6.0 → codice 600).
+def pkg = new groovy.json.JsonSlurper().parse(file('../../package.json'))
+def parts = pkg.version.tokenize('.').collect { it.replaceAll(/\D.*/, '') as int }
+def appVersionCode = parts[0] * 10000 + parts[1] * 100 + parts[2]
+
+// Chiave di firma fuori dal repository: ~/.animine/android/signing.properties
+// (o il file indicato da ANIMINE_ANDROID_SIGNING). Serve sempre la stessa chiave per aggiornare l'app.
+def signingFile = file(System.getenv('ANIMINE_ANDROID_SIGNING') ?: "${System.getProperty('user.home')}/.animine/android/signing.properties")
+def signing = new Properties()
+if (signingFile.exists()) signingFile.withInputStream { signing.load(it) }
+
+android {
+    namespace 'it.animine.app'
+    compileSdk 35
+    ndkVersion '27.0.12077973'
+
+    defaultConfig {
+        applicationId 'it.animine.app'
+        minSdk 24
+        targetSdk 35
+        versionCode appVersionCode
+        versionName pkg.version
+        ndk {
+            // armeabi-v7a: molte Google TV (es. Chromecast) usano app a 32 bit anche su chip a 64 bit.
+            abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86_64'
+        }
+        externalNativeBuild {
+            cmake {
+                cppFlags '-std=c++17'
+                arguments '-DANDROID_STL=c++_shared'
+            }
+        }
+    }
+
+    signingConfigs {
+        release {
+            if (signingFile.exists()) {
+                for (key in ['storeFile', 'storePassword', 'keyAlias', 'keyPassword']) {
+                    if (!signing.getProperty(key)) throw new GradleException("Manca " + key + " in " + signingFile)
+                }
+                storeFile file(signing.getProperty('storeFile'))
+                storePassword signing.getProperty('storePassword')
+                keyAlias signing.getProperty('keyAlias')
+                keyPassword signing.getProperty('keyPassword')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            // Mai la chiave di debug in una release: senza chiave la build si ferma (vedi in fondo).
+            signingConfig signingFile.exists() ? signingConfigs.release : null
+        }
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    externalNativeBuild {
+        cmake {
+            path 'src/main/cpp/CMakeLists.txt'
+        }
+    }
+
+    sourceSets {
+        main {
+            jniLibs.srcDirs = ['libnode/bin']
+            assets.srcDirs += ["$buildDir/generated/nodeAssets"]
+        }
+    }
+
+    packaging {
+        jniLibs {
+            // Librerie compresse nell'APK: il file da installare pesa molto meno.
+            useLegacyPackaging true
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+// Server e interfaccia sono gli stessi del desktop: si copiano nell'APK a ogni build.
+def nodeProject = tasks.register('copyNodeProject', Sync) {
+    from('../..') {
+        include 'server.js', 'sources.js', 'store.js', 'source-domains.js', 'package.json'
+        include 'downloads/**', 'public/**'
+    }
+    from('../node') {
+        include 'main.js'
+    }
+    into "$buildDir/generated/nodeAssets/nodejs-project"
+}
+
+tasks.named('preBuild') {
+    dependsOn nodeProject
+    doFirst {
+        if (!file('libnode/VERSION').exists()) {
+            throw new GradleException('Manca il runtime Node per Android: esegui `node android/fetch-node.js`.')
+        }
+    }
+}
+
+// Una release va firmata sempre con la stessa chiave, o non si potrà aggiornare l'app installata.
+tasks.matching { it.name == 'preReleaseBuild' }.configureEach {
+    doFirst {
+        if (!signingFile.exists()) {
+            throw new GradleException("Manca la chiave di firma (${signingFile}): le release non si firmano con la chiave di debug.")
+        }
+    }
+}

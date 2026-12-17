@@ -10,7 +10,10 @@
     "desktop": "electron .",
     "build:mac": "node desktop/build-mac.js",
     "build:windows": "node desktop/build.js",
-    "icons": "node scripts/build-icons.js"
+    "icons": "node scripts/build-icons.js",
+    "build:mac-arm64": "node desktop/build-mac.js --arch=arm64",
+    "build:mac-x64": "node desktop/build-mac.js --arch=x64",
+    "build:android": "node android/fetch-node.js && cd android && ./gradlew assembleRelease"
   },
   "devDependencies": {
     "@electron/get": "5.1.0",

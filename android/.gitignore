@@ -1,0 +1,7 @@
+.gradle/
+build/
+app/build/
+app/.cxx/
+local.properties
+# Runtime Node per Android: si scarica con `node android/fetch-node.js`.
+app/libnode/
