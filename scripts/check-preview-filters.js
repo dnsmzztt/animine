@@ -129,8 +129,15 @@ app.whenReady().then(async () => {
     }
     for (const width of widths) {
       win.setContentSize(width, 778);
-      const actualWidth = await read(() => new Promise(done =>
-        requestAnimationFrame(() => requestAnimationFrame(() => done(innerWidth)))));
+      // Il processo di rendering può ricevere il resize dopo più di due frame.
+      const actualWidth = await wc.executeJavaScript(`new Promise(resolve => {
+        const start = performance.now();
+        function measureWidth() {
+          if (innerWidth === ${width} || performance.now() - start > 3000) return resolve(innerWidth);
+          requestAnimationFrame(measureWidth);
+        }
+        requestAnimationFrame(measureWidth);
+      })`);
       assert.equal(actualWidth, width);
       const [genre, provider] = await read(measure);
       for (const field of [genre, provider]) {
@@ -183,4 +190,4 @@ app.whenReady().then(async () => {
     console.log('Menu, barra con download' + (preview ? '' : ' e aggiornamenti') + ' e Top 10 verificati a ' + widths.length + ' larghezze, da 360 a 1340 px.');
     console.log('Classifiche Film e Serie TV, coda download e vetrina Anime verificate offline.');
   } finally { win.destroy(); }
-}).catch(error => { console.error(error); process.exitCode = 1; }).finally(() => app.quit());
+}).then(() => app.quit(), error => { console.error(error); app.exit(1); });
