@@ -116,7 +116,7 @@ Allega i tre archivi alla stessa release di `dnsmzztt/anymine` e pubblicala come
 
 ## Android e Google TV
 
-La versione disponibile per Android e Google TV è [AnyMine 0.7.1](https://github.com/dnsmzztt/anymine/releases/tag/v0.7.1). La release 1.2.1 riguarda macOS e Windows. Finché manca l’APK della versione più recente, l’app Android può segnalare che l’aggiornamento non è ancora disponibile.
+La versione disponibile per Android e Google TV è [AnyMine 0.7.1](https://github.com/dnsmzztt/anymine/releases/tag/v0.7.1). La release 1.2.2 riguarda macOS e Windows. Finché manca l’APK della versione più recente, l’app Android può segnalare che l’aggiornamento non è ancora disponibile.
 
 I sorgenti Android usano il nuovo identificativo `it.anymine.app`. Un APK con questo identificativo si installerà come app separata anche con la stessa firma. Tieni installata la 0.7.1 per conservare i suoi dati e i video offline. Android impedisce alla nuova app di leggere il profilo privato della precedente.
 
