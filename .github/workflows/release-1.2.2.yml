@@ -1,0 +1,94 @@
+name: AnyMine 1.2.2 desktop
+on:
+  push:
+    branches: [codex/release-1.2.2]
+
+permissions:
+  contents: read
+concurrency:
+  group: anymine-desktop-1.2.2
+  cancel-in-progress: true
+env:
+  RELEASE_SHA: 63f9a658d0d492d34b42a6db49e52e8c1c730a9f
+  TAG: v1.2.2
+
+jobs:
+  build:
+    runs-on: macos-26-intel
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: refs/tags/v1.2.2
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Check release and test
+        run: |
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          test "$(node -p "require('./package.json').version")" = 1.2.2
+          test "$(uname -m)" = x86_64
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm test
+      - name: Build and verify signed Mac apps
+        run: |
+          npm run build:mac-arm64
+          npm run build:mac-x64
+          ditto -c -k --norsrc --keepParent dist/AnyMine.app dist/AnyMine-1.2.2-macOS-x64.zip
+          for arch in arm64 x64; do
+            mkdir "$RUNNER_TEMP/check-$arch"
+            node -e "require('./desktop/update-installer').prepareMac('dist/AnyMine-1.2.2-macOS-$arch.zip', process.env.RUNNER_TEMP + '/check-$arch', '1.2.2', '$arch')"
+            cmp AVVISO.md "$RUNNER_TEMP/check-$arch/AnyMine.app/Contents/Resources/app/AVVISO.md"
+          done
+      - name: Build Windows and compare with the executable tested on Windows
+        run: |
+          npm run build:windows
+          cmp AVVISO.md dist/AnyMine/resources/app/AVVISO.md
+          cd dist
+          echo "21dbe6b8189b8ca5452cc5366d6c08f298b45132d6458cf6a14defafd1e15220  AnyMine/AnyMine.exe" | shasum -a 256 -c -
+          zip -q -X -r AnyMine-1.2.2-Windows-x64.zip AnyMine -x '*/.DS_Store' '*/._*'
+          unzip -tq AnyMine-1.2.2-Windows-x64.zip
+          shasum -a 256 AnyMine-1.2.2-*.zip | tee SHA256SUMS
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: desktop
+          compression-level: 0
+          retention-days: 2
+          if-no-files-found: error
+          path: |
+            dist/AnyMine-1.2.2-*.zip
+            dist/SHA256SUMS
+            releases/1.2.2.md
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: desktop
+      - name: Verify uploaded assets before making the draft public
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: dnsmzztt/anymine
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$RELEASE_SHA"
+          cd dist
+          sha256sum -c SHA256SUMS
+          files=(AnyMine-1.2.2-{Windows-x64,macOS-arm64,macOS-x64}.zip)
+          gh release create "$TAG" --verify-tag --draft --title "AnyMine 1.2.2" --notes-file ../releases/1.2.2.md "${files[@]}"
+          id=$(gh api "repos/$GH_REPO/releases" --jq '.[] | select(.draft and .tag_name == "v1.2.2") | .id')
+          test -n "$id"
+          gh api "repos/$GH_REPO/releases/$id/assets" > assets.json
+          jq -e 'length == 3' assets.json
+          for file in "${files[@]}"; do
+            hash=$(sha256sum "$file" | cut -d' ' -f1)
+            jq -e --arg file "$file" --arg digest "sha256:$hash" 'any(.[]; .name == $file and .state == "uploaded" and .digest == $digest)' assets.json
+          done
+          gh release edit "$TAG" --draft=false --latest
