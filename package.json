@@ -1,7 +1,7 @@
 {
   "name": "anymine",
   "productName": "AnyMine",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "anymineDesktop": true,
   "private": true,
   "main": "desktop/main.js",

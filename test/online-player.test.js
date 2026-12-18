@@ -272,6 +272,40 @@ test('la sequenza di Eurostreaming abilita solo il lettore della puntata corrent
   assert.equal(euroRoute('https://not-allowed.invalid').redirect(first), false);
 });
 
+test('Eurostreaming riconosce il nuovo dominio intermedio e vincola il ritorno alla stessa puntata', () => {
+  const { euroRoute } = require('../desktop/online-player');
+  const start = 'https://uprot.net/msf/ABC123';
+  const first = 'https://maxstream.video/abcdefgh/' + 'a'.repeat(32) + '/';
+  const token = 'b'.repeat(86) + '==';
+  const relay = 'https://maxf221.website/freeswatc3e/abc123def456/ghj789kjl567/' + token;
+  const back = 'https://maxstream.video/videostreax/ghj789kjl567/abc123def456/' + token;
+  const player = 'https://maxstream.video/abcdef12/abc123def456';
+  for (const length of [32, 59]) {
+    const route = euroRoute(start);
+    assert.equal(route.redirect(relay), false);
+    assert.equal(route.redirect(first + 'b'.repeat(33)), false);
+    assert.ok(route.redirect(first + 'b'.repeat(length)));
+    assert.equal(route.media(player), false);
+    for (const bad of [back, relay + '?q=1', relay.slice(0, -1), relay.replace('.website', '.website.invalid'),
+      relay.replace('https://', 'http://'), relay.replace('maxf221', 'maxf222')]) {
+      assert.equal(route.redirect(bad), false);
+    }
+    assert.ok(route.redirect(relay));
+    assert.ok(route.page(relay));
+    assert.ok(route.media(player));
+    assert.equal(route.media(player.replace('abc123def456', 'ghj789kjl567')), false);
+    for (const bad of [relay, back + '#extra', back.replace('abc123', 'abc124'), back.replace('ghj789', 'ghj788'),
+      back.replace(token, 'c'.repeat(86) + '=='), back.replace('maxstream.video', 'other.invalid')]) {
+      assert.equal(route.redirect(bad), false);
+    }
+    assert.ok(route.redirect(back));
+    assert.ok(route.page(back));
+    assert.equal(route.page(relay), false);
+    assert.equal(route.redirect(back), false);
+    assert.ok(route.media(player));
+  }
+});
+
 test('spazio per i controlli e fattore di zoom non cambiano la geometria video nel fullscreen', () => {
   const { positionView } = require('../desktop/online-player');
   const win = { getContentSize: () => [2400, 1350], webContents: { getZoomFactor: () => 1.25 } };

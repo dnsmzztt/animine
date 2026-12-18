@@ -104,6 +104,14 @@ test('Eurostreaming conserva il primo collegamento di visione per riga e preferi
   ]);
 });
 
+test('Eurostreaming elimina gli spazi solo alle estremità dei link degli episodi', () => {
+  const html = '1x03 – ' + link('A') + '<br>1x04 – <a href="  ' + watch + 'B ">MaxStream</a>' +
+    '<br>1x05 – ' + link('C D') + '<br>1x06 – ' + link('abc?x=3 ');
+  assert.deepEqual(parseEuro(html).map(({ episode, target }) => [episode, target]), [
+    [3, watch + 'A'], [4, watch + 'B'],
+  ]);
+});
+
 test('Eurostreaming non usa download, URL non ammessi o link nascosti', () => {
   const html = [
     link('abc', 'DL'), link('abc', 'Download MaxStream'), link('abc').replace('/msf/', '/msd/'),

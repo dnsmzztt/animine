@@ -215,16 +215,24 @@ function safePage(value, source, target) {
 // link pubblicato sulla scheda. L'iframe deve riferirsi alla stessa puntata.
 function euroRoute(target) {
   let page = safePage(target, euro, target) ? target : null;
-  let mediaId;
+  let mediaId, expectedReturn;
   return {
     redirect(url) {
       if (!page || typeof url !== 'string') return false;
       if (page === target) {
-        if (!/^https:\/\/maxstream\.video\/[a-zA-Z0-9]{8}\/[a-zA-Z0-9]{32}\/[a-zA-Z0-9]{59}$/.test(url)) return false;
+        if (!/^https:\/\/maxstream\.video\/[a-zA-Z0-9]{8}\/[a-zA-Z0-9]{32}\/(?:[a-zA-Z0-9]{32}|[a-zA-Z0-9]{59})$/.test(url)) return false;
+      } else if (expectedReturn) {
+        if (url !== expectedReturn) return false;
+        expectedReturn = null;
       } else {
-        const match = /^https:\/\/maxthu741\.site\/freeswatc3e\/([a-zA-Z0-9]{12})\/[a-zA-Z0-9]{12}\/[a-zA-Z0-9]{32}$/.exec(url);
-        if (mediaId || !match) return false;
-        mediaId = match[1];
+        if (mediaId) return false;
+        const legacy = /^https:\/\/maxthu741\.site\/freeswatc3e\/([a-zA-Z0-9]{12})\/[a-zA-Z0-9]{12}\/[a-zA-Z0-9]{32}$/.exec(url);
+        const relay = /^https:\/\/maxf221\.website\/freeswatc3e\/([a-zA-Z0-9]{12})\/([a-zA-Z0-9]{12})\/([a-zA-Z0-9_-]{86}==)$/.exec(url);
+        if (!legacy && !relay) return false;
+        mediaId = (legacy || relay)[1];
+        // Il relay può incorporare direttamente il lettore o tornare a MaxStream
+        // scambiando i due identificativi e conservando il token.
+        if (relay) expectedReturn = 'https://maxstream.video/videostreax/' + relay[2] + '/' + mediaId + '/' + relay[3];
       }
       page = url;
       return true;

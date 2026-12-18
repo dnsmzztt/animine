@@ -46,7 +46,8 @@ function watchLink(row) {
     if (!/^max\s*stream$/i.test(label(text)) || /\s(?:download|hidden)(?:\s|=|>)/i.test(tag)) continue;
     const link = attributes(tag);
     if (link['aria-hidden'] === 'true' || /display\s*:\s*none|visibility\s*:\s*hidden/i.test(link.style)) continue;
-    if (/^https:\/\/uprot\.net\/msf\/[a-zA-Z0-9]+$/.test(link.href)) return link.href;
+    const href = link.href?.trim();
+    if (/^https:\/\/uprot\.net\/msf\/[a-zA-Z0-9]+$/.test(href)) return href;
   }
 }
 
