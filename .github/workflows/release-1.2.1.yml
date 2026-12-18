@@ -14,7 +14,7 @@ env:
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -29,14 +29,14 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
           test "$(node -p "require('./package.json').version")" = 1.2.1
-          test "$(uname -m)" = arm64
+          test "$(uname -m)" = x86_64
           npm ci --ignore-scripts --no-audit --no-fund
           npm test
       - name: Build and verify signed Mac apps
         run: |
           npm run build:mac-arm64
           npm run build:mac-x64
-          ditto -c -k --norsrc --keepParent dist/AnyMine.app dist/AnyMine-1.2.1-macOS-arm64.zip
+          ditto -c -k --norsrc --keepParent dist/AnyMine.app dist/AnyMine-1.2.1-macOS-x64.zip
           for arch in arm64 x64; do
             mkdir "$RUNNER_TEMP/check-$arch"
             node -e "require('./desktop/update-installer').prepareMac('dist/AnyMine-1.2.1-macOS-$arch.zip', process.env.RUNNER_TEMP + '/check-$arch', '1.2.1', '$arch')"
