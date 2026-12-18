@@ -14,9 +14,7 @@
     const active = window.anyDomains?.enabledSources?.(type);
     if (active) return active.filter(id => list.includes(id));
     // Anche le anteprime prive del pannello Fonti rispettano le capacità del catalogo.
-    const first = window.anyDomains?.preferredSource?.() || 'eurostreaming';
-    return (type === 'film' ? [community] : Object.keys(sources).sort((a, b) =>
-      Number(b === first) - Number(a === first))).filter(id => list.includes(id));
+    return list.includes(community) ? [community] : [];
   }
 
   function queryType(type, source) {
@@ -102,11 +100,12 @@
   }
 
   async function browse({ q = '', type = 'all', page = 1, section = 'latest', sources: requested, signal } = {}) {
+    if (!q && section === 'novita' && type === 'all') type = 'tv';
     const providers = providerOrder(type, requested).filter(source => {
       if (q) return true;
       if (section === 'cinema') return type !== 'tv' && source === community && providerOrder('film').includes(source);
       if (section === 'featured') return source === community;
-      if (section === 'novita') return source === 'eurostreaming';
+      if (section === 'novita') return type === 'tv';
       return true;
     });
     const generation = revision;
@@ -164,6 +163,10 @@
     const favorites = [];
     for (const item of saved) {
       const ids = providerOrder(item.type, item.sources || [item.source]).filter(id => !source || id === source);
+      // Un preferito della vecchia fonte resta ricercabile per titolo. La nuova
+      // scheda sarà risolta per nome e anno, senza riutilizzare il percorso.
+      if (!ids.length && item.type === 'tv' && item.source === 'eurostreaming' &&
+          (!source || source === community) && providerOrder('tv').includes(community)) ids.push(community);
       if (!ids.length) continue;
       const paths = Object.fromEntries(ids.map(id => [id, item.detailPaths?.[id] || (id === item.source ? item.detailPath : null)])
         .filter(([, path]) => path));

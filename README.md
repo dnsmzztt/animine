@@ -1,9 +1,12 @@
 # AnyMine
 
+> **Progetto indipendente di studio, senza scopo di lucro.** AnyMine consulta cataloghi di terzi. L’autore del progetto non rivendica diritti sui cataloghi o sulle opere che vi compaiono. Usa l’app solo con fonti autorizzate e contenuti che hai il diritto di guardare o scaricare. [Diritti, fonti e segnalazioni](AVVISO.md)
+
 AnyMine riunisce anime, film e serie TV su macOS e Windows. La Home combina le uscite e la classifica del giorno. Ogni sezione ha la propria riga **Continua a guardare**. La ricerca riunisce le fonti e conserva i risultati disponibili anche se una fonte è temporaneamente offline.
 
 - **Anime** usa AnimeUnity e AnimeSaturn. Puoi scaricare episodi e guardarli offline.
-- **Film** usa StreamingCommunity. **Serie TV** usa inizialmente Eurostreaming, oppure la fonte TV che avevi già scelto. In **Fonti** apri ciascun servizio e usa gli interruttori **Serie TV** e **Film** per decidere dove usarlo. Eurostreaming supporta soltanto le serie.
+- **Film** e **Serie TV** usano solo StreamingCommunity per impostazione predefinita. Con l’aggiornamento anche le serie passano a StreamingCommunity. Le sezioni che avevi disattivato restano spente.
+- **Novità serie TV** mostra in Home e in Serie TV i titoli aggiunti di recente da StreamingCommunity.
 - **Apri file** associa un video del dispositivo al film o alla puntata selezionata. Il progresso resta salvato. Al riavvio devi selezionare di nuovo il file.
 
 ### Domini di StreamingCommunity
@@ -12,9 +15,9 @@ In **Fonti → StreamingCommunity** trovi l’indirizzo in uso e quelli di riser
 
 ### Schede e riproduzione
 
-Le scelte in **Fonti** valgono per la Home, la ricerca, le schede, le notifiche dei nuovi episodi e la riproduzione. Per avere solo Eurostreaming per le serie e solo StreamingCommunity per i film, attiva **Serie TV** in Eurostreaming e lascia attivo solo **Film** in StreamingCommunity. Se disattivi tutte le fonti di una sezione, i preferiti, la cronologia e i file locali restano disponibili.
+Le scelte in **Fonti** valgono per la Home, la ricerca, le schede, le notifiche dei nuovi episodi e la riproduzione. Eurostreaming è disattivato per impostazione predefinita. Puoi riattivarlo da **Fonti → Eurostreaming → Serie TV**. Se disattivi tutte le fonti di una sezione, i preferiti, la cronologia e i file locali restano disponibili.
 
-Se attivi entrambe le fonti TV, puoi scegliere quale provare per prima con **Inverti**. Con **Tutte le fonti**, AnyMine può passare alla seconda se la prima non risponde. Il filtro del catalogo permette di limitare temporaneamente la scelta a una sola fonte. L’app continua a verificare gli indirizzi in **Fonti** all’avvio e ogni quattro ore.
+Se attivi entrambe le fonti TV, puoi scegliere quale provare per prima con **Inverti**. Con **Tutte le fonti**, AnyMine può passare alla seconda se la prima non risponde. Il filtro del catalogo permette di limitare temporaneamente la scelta a una sola fonte. L’app verifica gli indirizzi all’avvio e ogni quattro ore, tranne quelli di Eurostreaming che controlla su richiesta.
 
 I titoli della fonte precedente restano in libreria, con preferiti e progressi. Alla prima apertura AnyMine cerca una corrispondenza per titolo, tipo e anno nel nuovo catalogo. I file già scaricati restano disponibili offline.
 

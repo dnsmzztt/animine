@@ -99,7 +99,8 @@ test('la Home offre solo i filtri utilizzabili con le fonti scelte separatamente
   assert.doesNotMatch(nav.innerHTML, /data-section="(views|cinema)"|StreamingCommunity/);
   change([sc], []);
   assert.match(nav.innerHTML, /data-section="views"/);
-  assert.doesNotMatch(nav.innerHTML, /data-section="(novita|cinema)"|id="am-genre"[^>]+hidden/);
+  assert.match(nav.innerHTML, /data-section="novita"/);
+  assert.doesNotMatch(nav.innerHTML, /data-section="cinema"|id="am-genre"[^>]+hidden/);
 });
 
 test('nessuna fonte attiva conserva la Home anime e mostra la gestione mirata nelle sezioni disattivate', () => {
@@ -274,12 +275,14 @@ test('le sezioni Home interrogano solo le fonti che forniscono i titoli richiest
     ['cinema', sc, 'film'], ['novita', euro, 'tv'],
   ]);
   change([sc], []);
-  assert.ok(requests.every(r => r.signal.aborted));
-  assert.doesNotMatch(nav.innerHTML, /data-section="(cinema|novita)"/);
+  assert.ok(requests.slice(0, 5).every(r => r.signal.aborted));
+  assert.match(nav.innerHTML, /data-section="novita"/);
+  assert.doesNotMatch(nav.innerHTML, /data-section="cinema"/);
+  assert.deepEqual(requests.slice(5).map(r => [r.section, r.source, r.type]), [['novita', sc, 'tv']]);
   select('views');
-  assert.equal(requests.length, 6);
-  assert.equal(requests[5].type, 'tv');
-  assert.equal(requests[5].source, sc);
+  assert.equal(requests.length, 7);
+  assert.equal(requests[6].type, 'tv');
+  assert.equal(requests[6].source, sc);
 });
 
 test('Carica altri si aggiorna in base alle pagine rimaste e perde le richieste della vecchia selezione', async () => {

@@ -124,29 +124,29 @@ function createBrowse({ read, domains, parse }) {
   }
 
   async function community({ source, origin, q, type, section, page }) {
-    if (section === 'novita') return empty;
-    if (section === 'featured' || section === 'cinema') {
-      if (page !== 1 || (section === 'cinema' ? type === 'tv' : type === 'all')) return empty;
-      const tv = type === 'tv';
-      // La pagina Film alimenta sia la vetrina completa sia il filtro dei titoli recenti.
-      // Le due letture condividono la stessa risposta anche quando partono insieme.
+    if (section === 'featured' || section === 'cinema' || section === 'novita') {
+      if (page !== 1 || (section === 'featured' && type === 'all') ||
+          (section === 'cinema' && type === 'tv') || (section === 'novita' && type === 'film')) return empty;
+      const tv = section === 'novita' || type === 'tv';
+      const kind = tv ? 'tv' : 'film';
+      // Vetrina e novità di una sezione condividono la stessa risposta.
       const shelf = await load(source, origin, tv ? '/it/tv-shows' : '/it/movies', html => {
         const data = readPage(html);
         const sliders = data?.props?.sliders;
         if (data?.component !== (tv ? 'Home/Shows' : 'Home/Movies') || !Array.isArray(sliders)) {
           throw new InvalidCatalog();
         }
-        const featured = filter(parse(source, html, origin), tv ? 'tv' : 'film');
+        const featured = filter(parse(source, html, origin), kind);
         // Una vetrina valida può non avere ancora titoli pubblicati.
         if (!featured.length && !sliders.every(row => Array.isArray(row?.titles) && !row.titles.length)) {
           throw new InvalidCatalog();
         }
         const rows = sliders.find(row => row?.name === 'latest')?.titles;
-        const cinema = !tv && Array.isArray(rows) && rows.length <= communityPageSize
-          ? rows.map(row => fromTitle(row, origin)).filter(item => item?.type === 'film') : null;
-        return { featured, cinema };
+        const recent = Array.isArray(rows) && rows.length <= communityPageSize
+          ? rows.map(row => fromTitle(row, origin)).filter(item => item?.type === kind) : null;
+        return { featured, recent };
       });
-      const items = shelf[section];
+      const items = section === 'featured' ? shelf.featured : shelf.recent;
       if (!items) throw new InvalidCatalog();
       return { items, hasMore: false };
     }

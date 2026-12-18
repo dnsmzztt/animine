@@ -119,7 +119,7 @@
     const options = { home: 'In evidenza', latest: names[film ? (tv.length ? 'all' : 'film') : 'tv'] };
     if (community) options.views = moviesOnly ? 'Film più popolari' : 'Più popolari';
     if (film) options.cinema = 'Film recenti';
-    if (tv.includes('eurostreaming')) options.novita = 'Novità serie TV';
+    if (tv.length) options.novita = 'Novità serie TV';
     if (!Object.hasOwn(options, filter) && (!community || !Object.hasOwn(genres, filter))) filter = 'home';
     nav.innerHTML = `<div role="group" aria-label="Sfoglia il catalogo" class="am-tabs">
       ${Object.entries(options).map(([key, title]) =>
@@ -215,8 +215,9 @@
     const retry = section.querySelector('.am-retry');
     const controller = pending = new AbortController();
     const seen = new Map();
-    const providers = (source ? [source] : enabled).filter(provider =>
-      filter === 'latest' || provider === (filter === 'novita' ? 'eurostreaming' : 'streamingcommunity'));
+    const selected = source ? [source] : enabled;
+    const providers = filter === 'novita' ? catalog.providerOrder('tv', selected) :
+      selected.filter(provider => filter === 'latest' || provider === 'streamingcommunity');
     const next = window.anyCatalogItems.createArchive(providers, (provider, page) =>
       catalog.browse({ type: category, section: filter, page, sources: [provider], signal: controller.signal }));
     async function more(retrying = false) {

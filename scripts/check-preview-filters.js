@@ -136,6 +136,10 @@ app.whenReady().then(async () => {
   isolated.protocol.handle('https', async request => {
     const { hostname, pathname, searchParams } = new URL(request.url);
     if (hostname === 'preview.invalid' && pathname.startsWith('/api/')) {
+      if (pathname === '/api/preview-browse' && searchParams.get('section') === 'novita' &&
+          searchParams.get('type') === 'tv' && searchParams.get('source') === 'streamingcommunity') {
+        return Response.json({ source: 'streamingcommunity', ok: true, items: titles.filter(item => item.type === 'tv') });
+      }
       if (pathname === '/api/watchlist' || pathname.startsWith('/api/watchlist/')) {
         if (request.method === 'POST') {
           const item = await request.json();
@@ -184,17 +188,33 @@ app.whenReady().then(async () => {
     const community = '#any-domains [data-provider="streamingcommunity"]';
     const closeSources = '#any-domains [data-action="close"]';
     const swap = '#any-domains [data-action="swap"]';
-    const single = [['eurostreaming'], ['streamingcommunity']];
+    const single = [['streamingcommunity'], ['streamingcommunity']];
     const both = [['eurostreaming', 'streamingcommunity'], ['streamingcommunity']];
     assert.deepEqual(await activeSources(), single);
-    assert.deepEqual(await read(() => window.anyCatalog.entries('tv').length), 0);
+    assert.ok(await read(() => window.anyCatalog.entries('tv').length > 0));
+    const news = '#am-browse [data-section="novita"]';
+    for (const hub of ['all', 'tv']) {
+      if (hub === 'tv') await click('#nav [data-hub="tv"]');
+      await waitFor(news);
+      await click(news);
+      await waitFor('#am-online .am-archive .am-catalog-card');
+      assert.equal(await read(() => document.querySelectorAll('#am-online .am-archive .am-catalog-card').length), 5);
+      await click('#am-browse [data-section="home"]');
+    }
+    await click('#nav [data-hub="film"]');
+    assert.equal(await read(() => !!document.querySelector('#am-browse [data-section="novita"]')), false);
+    await click('#nav [data-hub="all"]');
+    console.log('Novità serie TV in Home e Serie TV con la sola StreamingCommunity.');
     await click('#source-open');
     await waitFor('#any-domains[open]');
     assert.equal(await read(() => document.querySelectorAll('#any-playback-source input').length), 0);
-    await click(euro);
-    assert.deepEqual(await read(() => [...document.querySelectorAll('#any-playback-source input')].map(e => e.dataset.type)), ['tv']);
+    await click(community);
+    assert.deepEqual(await read(() => Array.from(document.querySelectorAll('#any-playback-source input'), e => e.checked)), [true, true]);
     await click(tv);
     assert.deepEqual(await activeSources(), [[], ['streamingcommunity']]);
+    await click(euro);
+    assert.deepEqual(await read(() => [...document.querySelectorAll('#any-playback-source input')].map(e => e.dataset.type)), ['tv']);
+    assert.equal(await read(() => document.querySelector('#any-playback-source input').checked), false);
     await click(tv);
     await click(community);
     await waitFor('#any-addresses .ad-address');

@@ -107,8 +107,9 @@ test('le vetrine Film e Serie mantengono le tre righe, la posizione nella Top 10
     });
   } });
   const featured = type => browse({ source: community, section: 'featured', type });
-  const [movies, latest, shows] = await Promise.all([
+  const [movies, latest, shows, recent] = await Promise.all([
     featured('film'), browse({ source: community, section: 'cinema' }), featured('tv'),
+    browse({ source: community, section: 'novita', type: 'tv' }),
   ]);
   assert.deepEqual(calls, ['/it/movies', '/it/tv-shows']);
   for (const [result, type, top] of [[movies, 'film', 'Top 10 film oggi'], [shows, 'tv', 'Top 10 serie TV oggi']]) {
@@ -120,6 +121,13 @@ test('le vetrine Film e Serie mantengono le tre righe, la posizione nella Top 10
     assert.deepEqual(result.items[1].sections, ['Aggiunti di recente', top]);
   }
   assert.deepEqual(latest.items.map(i => i.title), ['Altra uscita', 'Inception']);
+  assert.deepEqual(recent.items.map(i => i.title), ['Altra uscita', series.name]);
+  assert.ok(recent.items.every(i => i.type === 'tv' && !i.rank && !i.featured));
+  assert.equal(recent.hasMore, false);
+  assert.deepEqual(await browse({ source: community, section: 'novita' }), recent);
+  for (const change of [{ type: 'film' }, { page: 2 }]) {
+    assert.deepEqual((await browse({ source: community, section: 'novita', ...change })).items, []);
+  }
   assert.ok(latest.items.every(i => !i.rank && !i.featured));
   assert.deepEqual(await featured('film'), movies);
   assert.equal(calls.length, 2);

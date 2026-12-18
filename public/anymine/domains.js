@@ -5,12 +5,12 @@
   const providers = {
     unity: { name: 'AnimeUnity', category: 'Anime' },
     saturn: { name: 'AnimeSaturn', category: 'Anime' },
-    eurostreaming: { name: 'Eurostreaming', category: 'Serie TV' },
     streamingcommunity: { name: 'StreamingCommunity', category: 'Film e serie TV' },
+    eurostreaming: { name: 'Eurostreaming', category: 'Serie TV' },
   };
-  const sourceTypes = { tv: ['eurostreaming', 'streamingcommunity'], film: ['streamingcommunity'] };
-  const playbackKey = 'anymine:preview:playback-sources:v2';
-  const selection = { tv: ['eurostreaming'], film: ['streamingcommunity'] };
+  const sourceTypes = { tv: ['streamingcommunity', 'eurostreaming'], film: ['streamingcommunity'] };
+  const playbackKey = 'anymine:preview:playback-sources:v3';
+  const selection = { tv: ['streamingcommunity'], film: ['streamingcommunity'] };
   try {
     const stored = localStorage.getItem(playbackKey);
     if (stored != null) {
@@ -20,10 +20,12 @@
         if (Array.isArray(ids) && ids.every(id => supported.includes(id))) selection[type] = [...new Set(ids)];
       }
     } else {
-      const previousKey = 'anymine:preview:playback-source:v1';
-      const previous = localStorage.getItem(previousKey);
-      if (previous === 'streamingcommunity' || previous === 'altadefinizione') selection.tv = ['streamingcommunity'];
-      if (previous === 'altadefinizione') localStorage.setItem(previousKey, selection.tv[0]);
+      // I profili precedenti passano a StreamingCommunity. Rispetta le sezioni
+      // spente e conserva le vecchie preferenze per chi torna alla build precedente.
+      const previous = JSON.parse(localStorage.getItem('anymine:preview:playback-sources:v2') || 'null');
+      for (const type of Object.keys(selection)) {
+        if (Array.isArray(previous?.[type]) && !previous[type].length) selection[type] = [];
+      }
     }
   } catch { /* Scelte predefinite se il profilo non è leggibile. */ }
 
@@ -48,7 +50,7 @@
     <header>
       <div>
         <h2 id="any-domains-title">Fonti del catalogo</h2>
-        <p>Controllo automatico all’avvio e ogni 4 ore</p>
+        <p>Seleziona le fonti e verifica gli indirizzi</p>
       </div>
       <button type="button" data-action="refresh">${icon('refresh')} Aggiorna elenco</button>
       <button type="button" data-action="close" aria-label="Chiudi fonti">${icon('x')}</button>
@@ -353,7 +355,7 @@
     open(preferredSource) {
       const preferred = Object.hasOwn(sourceTypes, preferredSource)
         ? selection[preferredSource][0] || sourceTypes[preferredSource][0]
-        : preferredSource === 'catalog' ? enabledSources()[0] || 'eurostreaming' : preferredSource;
+        : preferredSource === 'catalog' ? enabledSources()[0] || 'streamingcommunity' : preferredSource;
       choose(Object.hasOwn(providers, preferred) ? preferred : state.source);
       if (!modal.open) modal.showModal();
       find('[data-provider="' + selected + '"]').focus({ preventScroll: true });

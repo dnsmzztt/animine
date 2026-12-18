@@ -135,7 +135,12 @@ test('senza rete la ricerca trova i preferiti anche con trattini, accenti e apos
   const { search } = window.anyCatalog;
   assert.equal(search('spiderman')[0].title, 'Spider-Man');
   assert.equal(search("l'estate in citta")[0].title, 'L’estate in città');
-  assert.equal(search('citta eurostreaming')[0].type, 'tv');
+  assert.equal(search('citta eurostreaming').length, 0);
+  const [migrated] = search('citta', community.source);
+  assert.equal(migrated.type, 'tv');
+  assert.equal(migrated.source, community.source);
+  assert.equal(migrated.detailPath, undefined);
+  assert.equal(window.anyCatalog.favorites()[1].detailPath, euro.detailPath);
   assert.equal(search('Spider-Man 2026')[0].type, 'film');
   assert.equal(search('spider città').length, 0);
   assert.equal(search('...').length, 0);
@@ -186,7 +191,7 @@ test('i vecchi preferiti conservano la propria identità e soltanto i percorsi a
   assert.deepEqual(movie.detailPaths, {});
   assert.deepEqual(show.detailPaths, { eurostreaming: euro.detailPath });
   assert.equal(catalog.search('sotto', 'streamingcommunity').length, 2);
-  assert.equal(catalog.search('sotto', 'eurostreaming').length, 1);
+  assert.equal(catalog.search('sotto', 'eurostreaming').length, 0);
   assert.doesNotMatch(JSON.stringify(catalog.favorites()), /altadefinizione|-streaming\.html/);
   const mixed = Object.freeze({ ...legacyFilm, detailPaths: { [old]: legacyFilm.detailPath, streamingcommunity: film.detailPath } });
   assert.equal(model.restoreItem(mixed).detailPath, film.detailPath);
@@ -196,10 +201,9 @@ test('i vecchi preferiti conservano la propria identità e soltanto i percorsi a
   assert.equal(legacyFilm.source, old);
 });
 
-test('la fonte TV preferita segue la sostituzione del catalogo senza cambiare chi ha scelto Eurostreaming', () => {
+test('i profili nuovi e v1 usano solo StreamingCommunity senza riscrivere le vecchie preferenze', () => {
   const script = fs.readFileSync(require.resolve('../public/anymine/domains'), 'utf8');
-  for (const [saved, expected] of [['altadefinizione', 'streamingcommunity'], ['eurostreaming', 'eurostreaming'],
-    ['streamingcommunity', 'streamingcommunity'], [null, 'eurostreaming']]) {
+  for (const saved of ['altadefinizione', 'eurostreaming', 'streamingcommunity', null]) {
     const key = 'anymine:preview:playback-source:v1';
     const store = new Map([[key, saved]]);
     const window = {};
@@ -207,17 +211,19 @@ test('la fonte TV preferita segue la sostituzione del catalogo senza cambiare ch
     const document = { createElement: () => modal, body: { append() {} } };
     const localStorage = { getItem: k => store.get(k), setItem: (k, v) => store.set(k, v) };
     vm.runInNewContext(script, { window, document, localStorage, icon: () => '' });
-    assert.equal(window.anyDomains.preferredSource(), expected);
-    assert.deepEqual([...window.anyDomains.enabledSources('tv')], [expected]);
+    assert.equal(window.anyDomains.preferredSource(), community.source);
+    assert.deepEqual([...window.anyDomains.enabledSources('tv')], [community.source]);
     assert.deepEqual([...window.anyDomains.enabledSources('film')], ['streamingcommunity']);
-    if (saved) assert.equal(store.get(key), expected);
+    assert.equal(store.get(key), saved);
     assert.doesNotMatch(modal.innerHTML, /altadefinizione/i);
     assert.match(modal.innerHTML, /StreamingCommunity/);
   }
 });
 
 test('classifiche Film e Serie TV distinte dalla Home anche se Eurostreaming sta ancora caricando', async () => {
-  const window = { anyCatalogItems: model };
+  const window = { anyCatalogItems: model, anyDomains: {
+    enabledSources: type => type === 'film' ? [community.source] : [euro.source, community.source],
+  } };
   const localStorage = { getItem: () => '[]' };
   const document = { createElement: () => ({ setAttribute() {} }), body: { append() {} }, dispatchEvent() {} };
   let release;
@@ -249,13 +255,18 @@ test('classifiche Film e Serie TV distinte dalla Home anche se Eurostreaming sta
 
 test('le preferenze per sezione conservano lo spegnimento esplicito, la priorità e i limiti delle fonti', () => {
   const script = fs.readFileSync(require.resolve('../public/anymine/domains'), 'utf8');
-  function load(value) {
+  function load(value, version = 'v3') {
     const window = {};
     const modal = { setAttribute() {}, querySelector: () => ({}), addEventListener() {} };
     const document = { createElement: () => modal, body: { append() {} } };
-    const localStorage = { getItem: key => key.endsWith(':v2') ? value : 'streamingcommunity' };
+    const localStorage = { getItem: key => key.endsWith(':' + version) ? value : null };
     vm.runInNewContext(script, { window, document, localStorage, icon: () => '' });
     return window.anyDomains;
+  }
+  for (const tv of [[euro.source], [community.source, euro.source], [euro.source, community.source], [community.source], []]) {
+    const migrated = load(JSON.stringify({ tv, film: [] }), 'v2');
+    assert.deepEqual([...migrated.enabledSources('tv')], tv.length ? [community.source] : []);
+    assert.deepEqual([...migrated.enabledSources('film')], []);
   }
   const both = load(JSON.stringify({ tv: [community.source, euro.source, community.source], film: [] }));
   const copy = both.enabledSources('tv');
@@ -267,8 +278,8 @@ test('le preferenze per sezione conservano lo spegnimento esplicito, la priorit�
   assert.equal(none.preferredSource(), null);
   const invalid = load('{"film":["eurostreaming"],"tv":"wrong"}');
   assert.deepEqual([...invalid.enabledSources('film')], [community.source]);
-  assert.deepEqual([...invalid.enabledSources('tv')], [euro.source]);
-  assert.deepEqual([...load('{').enabledSources()], [euro.source, community.source]);
+  assert.deepEqual([...invalid.enabledSources('tv')], [community.source]);
+  assert.deepEqual([...load('{').enabledSources()], [community.source]);
 });
 
 test('la Home, i badge e la ricerca sui preferiti misti rispettano le sezioni senza modificare la libreria', async () => {

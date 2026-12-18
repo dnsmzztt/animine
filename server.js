@@ -355,7 +355,7 @@ const server = http.createServer(async (req, res) => {
 
 if (desktopCatalog()) {
   server.on('listening', () => {
-    const refresh = () => sources.domains.refresh().catch(() => {});
+    const refresh = () => sources.domains.refresh({ background: true }).catch(() => {});
     refresh();
     const timer = setInterval(refresh, 4 * 60 * 60 * 1000);
     timer.unref();

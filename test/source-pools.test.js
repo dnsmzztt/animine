@@ -136,6 +136,23 @@ test('vive nella copia del profilo, mantiene il formato precedente e conserva so
   assert.deepEqual(store.getDomains().pools.unity.manual, []);
 });
 
+test('il controllo automatico aggiorna la lista senza contattare Eurostreaming fino al primo utilizzo', async () => {
+  const extra = 'https://eurostreaming.example';
+  const visits = [];
+  const registry = createDomainRegistry(async url => {
+    visits.push(url);
+    if (url === manifest) return { status: 200, text: JSON.stringify({
+      unity: [], saturn: [], eurostreaming: [extra], streamingcommunity: [],
+    }) };
+    return url === extra + '/' ? euro : fail;
+  });
+  await registry.refresh({ background: true });
+  assert.ok(visits.includes(defaults.streamingcommunity + '/'));
+  assert.ok(!visits.includes(defaults.eurostreaming + '/') && !visits.includes(extra + '/'));
+  assert.equal((await registry.catalog('eurostreaming')).ok, true);
+  assert.ok(visits.includes(extra + '/'));
+});
+
 test('la lista condivisa è un GET fisso senza redirect, si aggiorna senza ritardare la verifica locale', async () => {
   const extra = 'https://eurostreaming.example';
   const visits = [];

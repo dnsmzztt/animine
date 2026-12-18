@@ -335,7 +335,7 @@ function createDomainRegistry(read, saved = {}, persist = () => {}) {
     });
   }
 
-  async function syncManifest() {
+  async function syncManifest(automatic) {
     try {
       const response = await read(manifestURL, { maxRedirects: 0, maxBytes: 16384, timeout: 3000 });
       if (response.status !== 200 || Buffer.byteLength(response.text) > 16384) return;
@@ -355,7 +355,7 @@ function createDomainRegistry(read, saved = {}, persist = () => {}) {
         if (JSON.stringify(list.remote) === JSON.stringify(remote)) return false;
         save(key, state[key].origin, { ...list, remote });
         return true;
-      }).then(changed => changed ? check(key, { force: true }) : null)));
+      }).then(changed => changed && automatic.includes(key) ? check(key, { force: true }) : null)));
     } catch { /* La lista pubblica può non esistere ancora. Usa l'ultima copia valida. */ }
   }
 
@@ -383,12 +383,14 @@ function createDomainRegistry(read, saved = {}, persist = () => {}) {
     }
   }
 
-  function refresh() {
+  function refresh({ background = false } = {}) {
+    // Il catalogo facoltativo viene verificato al primo utilizzo o da Fonti.
+    const automatic = background ? sources.filter(key => key !== 'eurostreaming') : sources;
     if (refreshing) return refreshing;
     if (Date.now() - refreshedAt < 60000) return Promise.resolve(state);
     // Il download dell'elenco non ritarda l'avvio dei controlli locali.
-    refreshing = Promise.allSettled([...sources.map(source =>
-      source === community ? refreshCommunity() : check(source, { force: true })), syncManifest()])
+    refreshing = Promise.allSettled([...automatic.map(source =>
+      source === community ? refreshCommunity() : check(source, { force: true })), syncManifest(automatic)])
       .then(() => { refreshedAt = Date.now(); return state; }).finally(() => { refreshing = null; });
     return refreshing;
   }
